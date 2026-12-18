@@ -1,0 +1,36 @@
+{
+  "name": "keyword-planner-api-google",
+  "version": "2.1.0",
+  "description": "Zero-dependency, local-first SEO Keyword Research, Rank Tracking & Google Ads / GSC / GA4 / Gemini AI Analytics Suite built with pure Node.js & SQLite.",
+  "type": "module",
+  "license": "MIT",
+  "author": "tranlehai1992",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tranlehai1992/keyword-planner-api-google.git"
+  },
+  "homepage": "https://github.com/tranlehai1992/keyword-planner-api-google#readme",
+  "bugs": {
+    "url": "https://github.com/tranlehai1992/keyword-planner-api-google/issues"
+  },
+  "keywords": [
+    "seo",
+    "google-ads-api",
+    "keyword-planner",
+    "google-search-console",
+    "google-analytics-4",
+    "rank-tracker",
+    "zero-dependency",
+    "sqlite",
+    "local-first",
+    "gemini-ai"
+  ],
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node src/start.mjs --open",
+    "server": "node src/start.mjs",
+    "test-ads": "node scripts/test-google-ads.mjs"
+  }
+}

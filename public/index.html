@@ -1,0 +1,2423 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Keyword Planner SEO — Tra cứu & Quy hoạch Từ khóa Sản phẩm</title>
+  <link rel="icon" href="/favicon.ico" type="image/x-icon" />
+  <script>
+    (function () {
+      try {
+        var mode = localStorage.getItem('kp_theme_mode') || 'system';
+        var resolved =
+          mode === 'system'
+            ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+            : mode;
+        document.documentElement.setAttribute('data-theme', resolved);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/styles.css?v=20261217r" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon">KP</div>
+        <div>
+          <div class="brand-title">Keyword Planner SEO</div>
+          <div class="brand-sub">Phân tích Từ khóa & Sản phẩm</div>
+        </div>
+      </div>
+
+      <div class="quick-nav-stack">
+        <div class="nav-group-caption">Từ khóa &amp; Thứ hạng</div>
+        <button type="button" id="btnNavQuickMode" class="quick-nav-item active" onclick="enterQuickCleanWorkspace()" title="Mở không gian khám phá từ khóa &amp; đo Volume Google Ads">
+          <span style="display:inline-flex;align-items:center;gap:8px;">
+            <span>🔍</span>
+            <span>Tra cứu nhanh</span>
+          </span>
+        </button>
+        <button type="button" id="btnNavSerpListMode" class="quick-nav-item" onclick="enterSerpListWorkspace()" title="Dán danh sách từ khóa để Check Rank Top 100 Google VN trực tiếp (Ưu tiên Serper.dev → Dự phòng DataForSEO)">
+          <span style="display:inline-flex;align-items:center;gap:8px;">
+            <span>🎯</span>
+            <span>Check Rank Từ khóa</span>
+          </span>
+          <span id="navBadgeSerpQueue" class="quick-nav-tag is-blue" style="display:none"></span>
+        </button>
+
+        <div class="nav-group-caption" style="margin-top:4px;">Dữ liệu Thực Website</div>
+        <button type="button" id="btnNavGscMode" class="quick-nav-item" onclick="enterGscWorkspace()" title="Phân tích Từ khóa thực tế, Quick Wins (Hạng 4-20), Trùng URL Cannibalization &amp; Hiệu suất Google Search Console">
+          <span style="display:inline-flex;align-items:center;gap:8px;">
+            <span>📈</span>
+            <span>Search Console (GSC)</span>
+          </span>
+          <span id="navBadgeGsc" class="quick-nav-tag" style="display:none">ON</span>
+        </button>
+        <button type="button" id="btnNavGa4Mode" class="quick-nav-item" onclick="enterGa4StandardWorkspace()" title="6 bảng báo cáo SEO chuẩn Google Analytics 4 (KPI Tổng hợp, Landing Pages, Pages &amp; Screens, Source/Referral, Site Search, Channels)">
+          <span style="display:inline-flex;align-items:center;gap:8px;">
+            <span>📊</span>
+            <span>Analytics 4 (GA4)</span>
+          </span>
+          <span id="navBadgeGa4" class="quick-nav-tag" style="display:none">ON</span>
+        </button>
+        <button type="button" id="btnNavFunnelMode" class="quick-nav-item" onclick="enterFullFunnelWorkspace()" title="Ghép trực tiếp Thứ hạng/Clicks GSC × Phiên/Chuyển đổi GA4 trên từng URL, Radar Site Search &amp; AI Kiểm Toán Tuần">
+          <span style="display:inline-flex;align-items:center;gap:8px;">
+            <span>🔗</span>
+            <span>Toàn Phễu GSC × GA4</span>
+          </span>
+          <span id="navBadgeFunnel" class="quick-nav-tag" style="display:none">2x</span>
+        </button>
+        <button type="button" id="btnNavCustomGa4Mode" class="quick-nav-item" onclick="enterGa4CustomExplorerWorkspace()" title="Tự chọn Dimensions × Metrics × Filters để tạo bảng dữ liệu GA4 theo ý muốn và lưu lại để tra cứu 1 chạm">
+          <span style="display:inline-flex;align-items:center;gap:8px;">
+            <span>🧩</span>
+            <span>Báo cáo Tùy chỉnh</span>
+          </span>
+          <span id="lblGa4SavedRepCount" class="quick-nav-tag is-blue" style="display:none">0</span>
+        </button>
+      </div>
+
+      <div class="projects-side-box">
+        <div class="projects-box-header">
+          <div class="projects-box-title">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+            </svg>
+            <span>Dự án đã lưu</span>
+            <span id="sidebarProjTotalBadge" class="proj-header-count">0</span>
+          </div>
+          <button type="button" class="btn-add-proj" onclick="openProjectModal()" title="Tạo dự án / ngành hàng lưu trữ mới">+ Thêm</button>
+        </div>
+        <div id="projectList" class="project-list"></div>
+      </div>
+
+      <div class="sidebar-divider"></div>
+
+      <!-- Contextual Account Manager Box shown in Sidebar when inside GSC or GA4 Workspace -->
+      <div id="sidebarAnalyticsAccountBox" class="projects-side-box" style="display:none"></div>
+
+      <div id="sidebarKeywordControlsWrap" style="display:flex;flex-direction:column;gap:10px;flex-shrink:0;">
+      <!-- Compact Data Provenance Legend & Toggle -->
+      <div class="sidebar-prov-box">
+        <label class="prov-switch-label" style="justify-content:space-between;padding-bottom:5px;border-bottom:1px solid var(--border);font-size:12px;" title="Tắt để ẩn toàn bộ các chỉ số tự suy — chỉ giữ dữ liệu gốc Google Ads">
+          <span>Hiện chỉ số Tự suy</span>
+          <input type="checkbox" id="chkShowInferred" style="width:auto;height:auto;" checked onchange="toggleInferredColumns(this.checked)" />
+        </label>
+        <div class="sidebar-prov-inline" title="GỐC API: Số liệu Google Ads gốc • TỰ SUY: Ước tính từ vựng (viền đứt) • AI / GÁN: Phân tích Gemini AI hoặc gán tay">
+          <span class="prov-badge prov-raw">GỐC API</span>
+          <span class="prov-badge prov-inferred">TỰ SUY</span>
+          <span class="prov-badge prov-ai">AI / GÁN</span>
+        </div>
+      </div>
+
+      <!-- Collapsible & Streamlined Faceted Keyword Filters (Collapsed by Default) -->
+      <div id="sidebarFilterBox" class="sidebar-filter-box is-collapsed">
+        <div class="sidebar-filter-head" onclick="toggleSidebarFilterDrawer()" title="Bấm để Mở rộng / Thu gọn bộ lọc từ khóa">
+          <div class="sidebar-filter-title">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
+            <span>Bộ lọc Từ khóa</span>
+            <span id="sidebarFilterActiveBadge" class="proj-header-count" style="display:none">0</span>
+          </div>
+          <div style="display:inline-flex;align-items:center;gap:6px;">
+            <button type="button" id="btnSidebarResetFilter" class="btn-sm btn-secondary" style="padding:1px 7px;height:21px;font-size:10.5px;display:none;" onclick="event.stopPropagation();resetFilters()">Xóa</button>
+            <span class="sidebar-filter-chevron-pill" aria-hidden="true">
+              <svg class="sidebar-filter-chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </span>
+          </div>
+        </div>
+
+        <div class="sidebar-filter-body">
+          <div class="sidebar-grid-2">
+            <div>
+              <label>Bao gồm từ</label>
+              <input id="fltInclude" placeholder="VD: asus, 27..." oninput="applyFilters()" />
+            </div>
+            <div>
+              <label>Loại trừ từ</label>
+              <input id="fltExclude" placeholder="VD: cũ, lỗi..." oninput="applyFilters()" />
+            </div>
+          </div>
+          <div class="sidebar-grid-2">
+            <div>
+              <label>Vol tối thiểu</label>
+              <input id="fltMinVol" type="number" min="0" placeholder="0" oninput="applyFilters()" />
+            </div>
+            <div>
+              <label>Xu hướng</label>
+              <select id="fltTrend" onchange="applyFilters()">
+                <option value="">Tất cả</option>
+                <option value="rising">Đang tăng (≥ +18%)</option>
+                <option value="stable">Ổn định (-17% → +17%)</option>
+                <option value="declining">Đang giảm (≤ -18%)</option>
+              </select>
+            </div>
+          </div>
+          <div class="sidebar-grid-2 inferred-ui-item">
+            <div>
+              <label>Loại trang</label>
+              <select id="fltPageType" onchange="applyFilters()">
+                <option value="">Tất cả</option>
+                <option value="Category">Danh mục</option>
+                <option value="Product_SKU">Sản phẩm</option>
+                <option value="Blog_Guide">Bài Blog</option>
+              </select>
+            </div>
+            <div>
+              <label>Intent</label>
+              <select id="fltIntent" onchange="applyFilters()">
+                <option value="">Tất cả</option>
+                <option value="Transactional">Mua hàng</option>
+                <option value="Commercial">Chọn mua</option>
+                <option value="Informational">Thông tin</option>
+              </select>
+            </div>
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:6px;margin:1px 0 0;cursor:pointer;font-size:11.5px;color:var(--text);">
+            <input type="checkbox" id="fltSeedOnly" style="width:auto;height:auto;" onchange="applyFilters()" />
+            <span>Chỉ xem Từ khóa gốc đã nhập</span>
+          </label>
+        </div>
+      </div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="mini-status-strip">
+          <div class="mini-status-item" onclick="openSettingsModal('ads')">
+            <span id="dotAds" class="dot off"></span><span>Ads</span>
+            <span id="lblAds" style="display:none"></span>
+            <div class="status-popover">
+              <div class="status-pop-head">
+                <b>Google Ads API (v26)</b>
+                <span id="popStatusAds" class="status-pop-badge off">Chưa kết nối</span>
+              </div>
+              <div class="status-pop-desc">Nguồn dữ liệu chính chủ lấy Volume trung bình, lịch sử 12–48 tháng, mức cạnh tranh &amp; giá thầu CPC gốc.</div>
+              <div class="status-pop-hint">Bấm để mở Cài đặt Google Ads OAuth</div>
+            </div>
+          </div>
+
+          <div class="mini-status-item" style="cursor:help">
+            <span class="dot on"></span><span>Suggest</span>
+            <div class="status-popover">
+              <div class="status-pop-head">
+                <b>Google Autocomplete VN</b>
+                <span class="status-pop-badge on">Luôn bật</span>
+              </div>
+              <div class="status-pop-desc">Nguồn gợi ý từ khóa ngách dài (long-tail) thời gian thực từ ô tìm kiếm Google Việt Nam (miễn phí, không cần khóa API).</div>
+            </div>
+          </div>
+
+          <div class="mini-status-item" onclick="openSettingsModal('serp')">
+            <span id="dotDfs" class="dot off"></span><span>SERP</span>
+            <span id="lblDfs" style="display:none"></span>
+            <div class="status-popover">
+              <div class="status-pop-head">
+                <b>Check Rank &amp; SERP</b>
+                <span id="popStatusDfs" class="status-pop-badge off">Tùy chọn</span>
+              </div>
+              <div class="status-pop-desc">Hỗ trợ song song <b>Serper.dev</b> (2.500 lượt miễn phí) &amp; <b>DataForSEO</b> để kiểm tra thứ hạng từ khóa trực tiếp trên Google Việt Nam và phân tích Top 10 đối thủ.</div>
+              <div class="status-pop-hint">Bấm để cấu hình Serper.dev / DataForSEO</div>
+            </div>
+          </div>
+
+          <div class="mini-status-item" onclick="openSettingsModal('gemini')">
+            <span id="dotGemini" class="dot off"></span><span>AI</span>
+            <span id="lblGemini" style="display:none"></span>
+            <div class="status-popover">
+              <div class="status-pop-head">
+                <b>Google Gemini AI</b>
+                <span id="popStatusGemini" class="status-pop-badge off">Tùy chọn</span>
+              </div>
+              <div class="status-pop-desc">Trợ lý AI hỗ trợ tự động gom cụm chủ đề, phân loại trang đích SEO (Danh mục / Sản phẩm SKU / Blog) &amp; gợi ý URL slug.</div>
+              <div class="status-pop-hint">Bấm để điền Gemini API Key (miễn phí)</div>
+            </div>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr auto;gap:6px;">
+          <button class="btn-secondary btn-sm" style="padding:7px 10px" onclick="openSettingsModal()">⚙ Cài đặt API</button>
+          <button id="btnSidebarShutdown" class="btn-danger btn-sm" style="padding:7px 10px" onclick="shutdownServer()" title="Tắt máy chủ ứng dụng">⏻ Tắt</button>
+          <button id="btnSidebarRemoteLogout" class="btn-secondary btn-sm" style="display:none;padding:7px 10px" onclick="remoteLogout()" title="Đăng xuất phiên truy cập từ xa trên thiết bị này">🔒 Thoát</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main-area">
+      <!-- Top Bar -->
+      <header class="topbar">
+        <div class="project-header">
+          <h1>
+            <span id="activeProjectName">Tra cứu &amp; Phân tích Từ khóa</span>
+            <span id="activeProjectDomain" class="domain-pill" style="display:none"></span>
+            <button id="btnEditActiveProject" class="btn-sm btn-secondary" style="display:none;gap:5px;" onclick="openProjectModal(true)" title="Sửa tên, domain hoặc ghi chú dự án">
+              <svg viewBox="0 0 24 24" width="12.5" height="12.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 20h9"></path>
+                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+              </svg>
+              <span>Sửa</span>
+            </button>
+          </h1>
+          <div id="activeProjectNotes" style="font-size:12.5px;color:var(--text-muted);margin-top:3px;">Không gian tra cứu độc lập — kết quả tự lưu vào Lịch sử gần đây, bấm "Lưu vào Dự án" khi muốn cất giữ lâu dài</div>
+        </div>
+        <div class="topbar-actions">
+          <div class="theme-switcher" role="group" aria-label="Chế độ giao diện">
+            <button type="button" class="theme-icon-btn" id="themeBtn-light" onclick="setThemeMode('light')" title="Giao diện Sáng (Light)">
+              <svg viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="4"></circle>
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+              </svg>
+            </button>
+            <button type="button" class="theme-icon-btn" id="themeBtn-dark" onclick="setThemeMode('dark')" title="Giao diện Tối (Dark)">
+              <svg viewBox="0 0 24 24">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+              </svg>
+            </button>
+            <button type="button" class="theme-icon-btn" id="themeBtn-system" onclick="setThemeMode('system')" title="Theo Hệ thống (System)">
+              <svg viewBox="0 0 24 24">
+                <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+                <line x1="8" y1="21" x2="16" y2="21"></line>
+                <line x1="12" y1="17" x2="12" y2="21"></line>
+              </svg>
+            </button>
+          </div>
+          <button class="btn-secondary" id="btnTopSaveToProj" style="display:none" onclick="openSaveToProjectModal(false)" title="Lưu bộ từ khóa đang xem vào Dự án ở cột trái">📁 Lưu vào Dự án</button>
+          <button class="btn-purple" onclick="runGeminiClustering()" id="btnAiCluster">✦ AI Quy hoạch Cụm</button>
+          <button class="btn-secondary" onclick="openRankCheckModal()" id="btnSerpTop">🔎 Check Rank &amp; SERP</button>
+          <div class="export-split-wrap" id="topExportDropdown">
+            <button type="button" class="btn-success export-unified-btn" id="btnTopExportXlsx" onclick="toggleExportFormatMenu(event, 'topExportDropdown')" title="Xuất dữ liệu: Copy dán thẳng Google Sheets, Tải File Excel (.xlsx) hoặc Tải File CSV (.csv)">
+              <svg class="export-lead-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+              <span class="export-btn-lbl">Xuất dữ liệu</span>
+              <svg class="export-chev-icon" viewBox="0 0 24 24" width="12.5" height="12.5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
+            <div class="export-dropdown-menu">
+              <button type="button" class="export-menu-item" onclick="copyTableForGoogleSheets()">
+                <div class="export-menu-head-row">
+                  <span class="export-menu-title">📋 Copy dán thẳng Google Sheets</span>
+                  <span class="export-menu-badge">Ctrl + V</span>
+                </div>
+                <span class="export-menu-sub">Tự tách cột &amp; nhận chuẩn 100% số nguyên 368000 trên cả Google Sheets Việt Nam lẫn Quốc tế</span>
+              </button>
+              <div class="export-menu-divider"></div>
+              <button type="button" class="export-menu-item" onclick="exportExcelWorkbook()">
+                <span class="export-menu-title">📊 Tải File Excel Dữ liệu Thô (.xlsx)</span>
+                <span class="export-menu-sub">Đa Sheet bảng trắng thuần (không màu nền/khung, số nguyên gốc 368000 không dấu phẩy)</span>
+              </button>
+              <button type="button" class="export-menu-item" onclick="exportCsvExcel()">
+                <span class="export-menu-title">📄 Tải File CSV Thuần (.csv)</span>
+                <span class="export-menu-sub">Bảng phẳng UTF-8 BOM nhẹ để nạp sang công cụ khác</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Quick Keyword Discovery & Lookup Card (Shown ONLY in Quick Explorer Mode) -->
+      <section class="card" id="quickDiscoveryCard">
+        <div class="tabs-bar">
+          <div class="tab-buttons">
+            <button class="tab-btn active" data-tab="ads_ideas" onclick="switchLookupTab('ads_ideas')">
+              1. Khám phá Từ khóa &amp; URL (Google Ads)
+            </button>
+            <button class="tab-btn" data-tab="suggest_combo" onclick="switchLookupTab('suggest_combo')">
+              2. Mở rộng Từ khóa Ngách (Suggest × Ads)
+            </button>
+            <button class="tab-btn" data-tab="bulk_metrics" onclick="switchLookupTab('bulk_metrics')">
+              3. Kiểm tra Volume Hàng loạt / Nhập CSV
+            </button>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-muted);">
+              <span>Chuỗi:</span>
+              <select id="selHistoryMonths" class="page-size-select" onchange="onChangeHistoryMonths(this.value)" title="Khung dữ liệu lịch sử lấy từ Google Ads API (tối đa 48 tháng / 4 năm — vẫn chỉ tốn 1 request)">
+                <option value="12" selected>12 tháng (1 năm)</option>
+                <option value="24">24 tháng (2 năm)</option>
+                <option value="36">36 tháng (3 năm)</option>
+                <option value="48">48 tháng (4 năm - Max)</option>
+              </select>
+            </div>
+            <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12.5px;color:var(--text);" title="Mặc định tắt: Mỗi lần tìm mới sẽ hiển thị riêng bộ từ khóa vừa tra. Tích chọn nếu muốn gộp dồn nhiều lần tìm vào chung 1 danh sách">
+              <input type="checkbox" id="chkAppendMode" style="width:auto" />
+              <span>➕ Cộng dồn</span>
+            </label>
+            <button type="button" class="collapse-toggle-btn" onclick="toggleLookupBody()" id="btnCollapseLookup" title="Thu gọn / Mở rộng khung nhập từ khóa">
+              <svg class="collapse-lead-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <span id="lblCollapseLookup">Thu gọn</span>
+              <span class="collapse-chevron-badge" aria-hidden="true">
+                <svg class="trend-collapse-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="17 11 12 6 7 11"></polyline>
+                  <polyline points="17 18 12 13 7 18"></polyline>
+                </svg>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div id="lookupBody">
+          <!-- Tab 1: Google Ads Ideas -->
+          <div id="tab-ads_ideas" class="lookup-pane">
+            <div class="form-grid-2">
+              <div>
+                <label>Từ khóa hạt giống (phân cách bằng dấu phẩy — tối đa 20 từ • Nhấn Enter để tìm ngay)</label>
+                <input id="ideasKeywords" autocomplete="off" data-lpignore="true" data-form-type="other" placeholder="VD: laptop gaming, laptop đồ họa, màn hình 27 inch" onkeydown="onLookupInputKey(event, 'ads_ideas')" />
+              </div>
+              <div>
+                <label>Hoặc / Kèm URL trang Danh mục / Sản phẩm (của bạn hoặc đối thủ)</label>
+                <input id="ideasUrl" autocomplete="off" data-lpignore="true" data-form-type="other" placeholder="VD: https://ten-website.vn/laptop-gaming.html (không bắt buộc)" onkeydown="onLookupInputKey(event, 'ads_ideas')" />
+              </div>
+            </div>
+            <div class="form-actions">
+              <button type="button" onclick="submitAdsIdeas()" id="btnRunIdeas">🚀 Khám phá &amp; Lấy Volume</button>
+              <button type="button" class="btn-secondary" id="btnOpenIdeasHistory" onclick="openHistoryModal('keywords')" title="Mở kho Lịch sử Phân tích &amp; Khám phá Từ khóa (lưu độc lập tối đa 5.000 phiên • mở lại 0 tốn API)">
+                🕒 Lịch sử Phân tích <span id="lblIdeasHistoryCount" class="proj-header-count" style="margin-left:3px;">0</span>
+              </button>
+              <div style="width:215px">
+                <select id="ideasLimit">
+                  <option value="150">Tối đa 150 từ khóa</option>
+                  <option value="350" selected>Tối đa 350 từ khóa</option>
+                  <option value="700">Tối đa 700 từ khóa</option>
+                  <option value="1500">Tối đa 1.500 từ khóa</option>
+                  <option value="3000">Tối đa 3.000 từ khóa</option>
+                  <option value="5000">Tối đa 5.000 từ khóa</option>
+                  <option value="10000">Tối đa 10.000 từ (Max 1 req)</option>
+                </select>
+              </div>
+              <button type="button" class="btn-secondary js-clean-quick-btn" style="display:none" onclick="enterQuickCleanWorkspace(true)" title="Đưa bảng kết quả về trạng thái trống (phiên vừa tra vẫn được giữ ở mục Lịch sử)">🧹 Làm mới</button>
+              <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12px;color:var(--text-secondary);" title="Mặc định nếu từ khóa này đã có sẵn trong Lịch sử ≤ 30 ngày thì mở lại ngay (0 tốn API &amp; giữ nguyên cụm AI đã chạy). Tích chọn nếu muốn ép gọi mới trực tiếp từ Google Ads API">
+                <input type="checkbox" id="chkIdeasBypassCache" style="width:auto" />
+                <span>Gọi mới API</span>
+              </label>
+              <span style="font-size:12px;color:var(--text-muted)">Google Ads API v26 (VN)</span>
+            </div>
+          </div>
+
+          <!-- Tab 2: Google Suggest + Ads Volume Combo -->
+          <div id="tab-suggest_combo" class="lookup-pane" style="display:none">
+            <div class="form-grid-2">
+              <div>
+                <label>Từ khóa sản phẩm gốc cần mở rộng ngách dài (tối đa 5 từ gốc • Nhấn Enter để tìm ngay)</label>
+                <input id="suggestSeeds" autocomplete="off" data-form-type="other" placeholder="VD: màn hình máy tính, bàn phím cơ" onkeydown="onLookupInputKey(event, 'suggest_combo')" />
+              </div>
+              <div>
+                <label>Chế độ mở rộng Google Autocomplete Việt Nam</label>
+                <select id="suggestDepth">
+                  <option value="standard" selected>Tiêu chuẩn (~15 biến thể mua hàng / giá / review / so sánh — Nhanh 3s)</option>
+                  <option value="deep">Quét sâu A–Z + Biến thể thương mại (~40 truy vấn — Khoảng 7s)</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-actions">
+              <button type="button" onclick="submitSuggestCombo()" id="btnRunSuggest">⚡ Mở rộng Từ khóa Ngách &amp; Đo Volume</button>
+              <button type="button" class="btn-secondary" id="btnOpenSuggestHistory" onclick="openHistoryModal('suggest_combo')" title="Mở kho Lịch sử Mở rộng Từ khóa Ngách (lưu độc lập tối đa 5.000 phiên riêng biệt với Phân tích Từ khóa &amp; Danh sách • mở lại 0 tốn API)">
+                🕒 Lịch sử Mở rộng <span id="lblSuggestHistoryCount" class="proj-header-count" style="margin-left:3px;">0</span>
+              </button>
+              <button type="button" class="btn-secondary js-clean-quick-btn" style="display:none" onclick="enterQuickCleanWorkspace(true)">🧹 Làm mới</button>
+              <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12px;color:var(--text-secondary);" title="Mặc định nếu từ khóa gốc này đã mở rộng trong Lịch sử ≤ 30 ngày thì mở lại ngay (0 tốn API). Tích chọn nếu muốn ép quét mới Google Suggest &amp; đo mới Volume">
+                <input type="checkbox" id="chkSuggestBypassCache" style="width:auto" />
+                <span>Gọi mới API</span>
+              </label>
+              <span style="font-size:12px;color:var(--text-muted)">Google Suggest VN × Google Ads API</span>
+            </div>
+          </div>
+
+          <!-- Tab 3: Bulk Historical Metrics & CSV Import -->
+          <div id="tab-bulk_metrics" class="lookup-pane" style="display:none">
+            <div class="form-grid-2">
+              <div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px;">
+                  <label style="margin:0;">Dán danh sách từ khóa cần đo chính xác Volume 12 tháng (mỗi dòng 1 từ • Ctrl + Enter để đo ngay)</label>
+                  <span id="bulkInputCountBadge" class="proj-header-count" style="flex-shrink:0;">0 từ</span>
+                </div>
+                <textarea id="bulkTextarea" rows="4" placeholder="laptop lenovo legion 5&#10;man hinh lg ultragear 27 inch&#10;laptop gaming duoi 20 trieu" oninput="onBulkTextareaInput(this)" onkeydown="onLookupInputKey(event, 'bulk_metrics')"></textarea>
+              </div>
+              <div>
+                <label>Hoặc nhập từ file CSV (Google Keyword Planner / Ahrefs / Danh sách thô)</label>
+                <input type="file" id="csvFileInput" accept=".csv,.txt" onchange="handleCsvUpload(event)" />
+                <div style="margin-top:10px;display:flex;align-items:center;gap:8px;">
+                  <input type="checkbox" id="chkBypassCache" style="width:auto" />
+                  <label for="chkBypassCache" style="margin:0;cursor:pointer">Bỏ qua Cache 30 ngày (gọi mới trực tiếp lên Google Ads)</label>
+                </div>
+              </div>
+            </div>
+            <div class="form-actions" style="justify-content:space-between;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <button type="button" onclick="submitBulkMetrics()" id="btnRunBulk">📊 Đo Volume Lịch sử Hàng Loạt</button>
+                <button type="button" class="btn-secondary" id="btnOpenBulkHistory" onclick="openHistoryModal('bulk_metrics')" title="Mở kho Lịch sử Tra cứu theo Danh sách / CSV (lưu độc lập 5.000 phiên riêng biệt với Phân tích &amp; Mở rộng từ khóa)">
+                  🕒 Lịch sử Danh sách <span id="lblBulkHistoryCount" class="proj-header-count" style="margin-left:3px;">0</span>
+                </button>
+                <button type="button" class="btn-secondary js-clean-quick-btn" style="display:none" onclick="enterQuickCleanWorkspace(true)">🧹 Làm mới</button>
+                <span id="csvPreviewInfo" style="font-size:12px;color:var(--pt-flt-text);font-weight:600"></span>
+              </div>
+              <div id="bulkMetricsProgressWrap" class="serp-progress-wrap" style="display:none">
+                <div class="serp-progress-text" id="bulkMetricsProgressText">Đang đo 0/0...</div>
+                <div class="serp-progress-track"><div class="serp-progress-fill" id="bulkMetricsProgressFill" style="width:0%"></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Quick Bulk Keyword List SERP & Rank Lookup Card (Priority: Serper.dev -> Backup: DataForSEO) -->
+      <section class="card serp-list-card" id="serpListWorkspaceCard" style="display:none">
+        <div class="serp-list-head">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="font-weight:700;font-size:14px;color:var(--text);">🎯 Check Rank theo List Từ khóa</span>
+            <span id="serpListDepthBadge" class="status-pop-badge on" style="font-size:11px;padding:2px 9px;">Top 50 • Tự dừng sớm • Serper.dev → Backup DataForSEO</span>
+          </div>
+          <div id="serpListProviderHint" style="font-size:12px;color:var(--text-muted);"></div>
+        </div>
+
+        <div class="serp-list-grid">
+          <div style="display:flex;flex-direction:column;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px;">
+              <label id="lblSerpListKeywordsCaption" style="margin:0;">Dán danh sách từ khóa (mỗi dòng 1 từ hoặc phẩy • <b>Ctrl + Enter</b> chạy ngay)</label>
+              <div style="display:inline-flex;align-items:center;gap:8px;">
+                <span id="serpListCountBadge" class="proj-header-count">0 từ</span>
+                <label for="serpListFileInput" style="margin:0;font-size:11.5px;color:var(--pt-cat-text);cursor:pointer;font-weight:600;" title="Nạp danh sách từ khóa từ file .txt hoặc .csv">📂 Nạp file</label>
+                <input type="file" id="serpListFileInput" accept=".txt,.csv" style="display:none" onchange="handleSerpListFileUpload(event)" />
+              </div>
+            </div>
+            <textarea id="inpSerpListKeywords" rows="4" placeholder="bàn phím cơ&#10;bàn phím cơ không dây&#10;bàn phím akko 3098b&#10;bàn phím logitech g pro" oninput="updateSerpListCounter()" onkeydown="onSerpListTextareaKey(event)"></textarea>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <div>
+              <label>Tên miền cần check Thứ hạng (tùy chọn — để trống nếu chỉ quét Top 10 đối thủ)</label>
+              <input id="inpSerpListDomain" autocomplete="off" data-form-type="other" placeholder="VD: example.com" />
+            </div>
+            <div>
+              <label>Cơ chế Nguồn chạy (Tự dừng sớm khi tìm thấy Domain)</label>
+              <select id="selSerpListProvider">
+                <option value="auto" selected>⚡ Serper.dev → Backup DataForSEO</option>
+                <option value="serper">🚀 Chỉ dùng Serper.dev</option>
+                <option value="dataforseo">📊 Chỉ dùng DataForSEO</option>
+              </select>
+            </div>
+            <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding-top:2px;">
+              <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12px;color:var(--text-secondary);" title="Tích chọn nếu muốn gọi thêm Google Ads API để đo đồng thời Volume &amp; Xu hướng cho danh sách này">
+                <input type="checkbox" id="chkSerpListWithAds" style="width:auto" />
+                <span>Đo kèm Volume Google Ads</span>
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12px;color:var(--text-secondary);" title="Bỏ qua kết quả SERP đã lưu trong 7 ngày gần nhất để quét mới 100%">
+                <input type="checkbox" id="chkSerpListBypassCache" style="width:auto" />
+                <span>Bỏ qua Cache 7 ngày</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-actions" style="justify-content:space-between;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <button type="button" id="btnRunSerpList" onclick="submitSerpListLookup()">🚀 Bắt đầu Check Rank</button>
+            <button type="button" class="btn-secondary" onclick="clearSerpListInputs()" title="Xóa trắng ô nhập để dán danh sách mới">Xóa ô nhập</button>
+            <button type="button" class="btn-secondary" id="btnOpenSerpHistory" style="display:none" onclick="openHistoryModal('serp_list')" title="Mở bảng lịch sử các danh sách đã Check Rank gần đây">
+              🕒 Lịch sử Check Rank <span id="lblSerpHistoryCount" class="proj-header-count" style="margin-left:4px;">0</span>
+            </button>
+            <select id="selSerpListDepth" class="serp-depth-select" onchange="onChangeRankCheckDepth(this.value)" data-tip="Độ sâu quét thứ hạng Google VN (1 trang = 1 credit • Tự động dừng sớm ngay tại trang tìm thấy Domain để tiết kiệm credit)">
+              <option value="30">🎯 Dò Top 30 (3 trang)</option>
+              <option value="50" selected>🎯 Dò Top 50 (5 trang)</option>
+              <option value="100">🎯 Dò Top 100 (10 trang)</option>
+            </select>
+          </div>
+          <div id="serpListProgressWrap" class="serp-progress-wrap" style="display:none">
+            <div class="serp-progress-text" id="serpListProgressText">Đang quét 0/0...</div>
+            <div class="serp-progress-track"><div class="serp-progress-fill" id="serpListProgressFill" style="width:0%"></div></div>
+          </div>
+        </div>
+
+        <!-- Multi-Batch Check Rank Queue Strip (Non-blocking Sequential Runner) -->
+        <div id="serpQueueBar" class="serp-queue-bar" style="display:none"></div>
+      </section>
+
+      <!-- Live Rank Distribution Summary Strip (Shown when SERP results exist in List Mode) -->
+      <section id="serpRankOverviewBar" class="serp-rank-overview" style="display:none"></section>
+
+      <!-- Saved Project Management Dashboard Card (Shown ONLY when a Saved Project is open — NEVER overwritten by random searches) -->
+      <section class="card project-mgmt-card" id="projectWorkspaceCard" style="display:none">
+        <div class="proj-mgmt-top">
+          <div id="projRankStatsStrip" class="proj-rank-stats"></div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn-sm btn-secondary proj-measure-api-btn" id="btnProjMeasureMissing" style="display:none" onclick="measureMissingVolumeInActiveProject()" title="Gọi mới trực tiếp Google Ads API cho các từ khóa trong dự án chưa từng có số liệu Volume">
+              <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
+              <span id="lblProjMeasureMissing">Đo Volume từ thiếu</span>
+            </button>
+            <button type="button" class="btn-sm proj-bulk-trigger-btn" id="btnToggleProjBulkDrawer" onclick="toggleProjBulkDrawer()" title="Mở khung dán nhanh danh sách nhiều từ khóa hoặc nạp file .txt / .csv vào dự án này">
+              <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="8" y1="6" x2="21" y2="6"></line>
+                <line x1="8" y1="12" x2="21" y2="12"></line>
+                <line x1="8" y1="18" x2="16" y2="18"></line>
+                <line x1="3" y1="6" x2="3.01" y2="6"></line>
+                <line x1="3" y1="12" x2="3.01" y2="12"></line>
+                <line x1="3" y1="18" x2="3.01" y2="18"></line>
+                <line x1="19" y1="15" x2="19" y2="21"></line>
+                <line x1="16" y1="18" x2="22" y2="18"></line>
+              </svg>
+              <span>Thêm List từ khóa</span>
+            </button>
+            <button type="button" class="btn-sm btn-secondary" onclick="enterQuickCleanWorkspace(false)" title="Chuyển sang trang Tra cứu nhanh để tìm từ mới rồi chọn lưu vào dự án">🔍 Đi Tra cứu &amp; Chọn thêm từ mới</button>
+            <button type="button" class="btn-sm btn-danger" id="btnEmptyProjKws" onclick="clearAllKeywordsInActiveProject()" title="Làm rỗng danh sách từ khóa trong dự án này (giữ lại vỏ dự án)">🧹 Làm rỗng dự án</button>
+          </div>
+        </div>
+
+        <!-- Default Compact 1-Line Add Row (Auto-expands to List Panel if user pastes multi-line text) -->
+        <div class="proj-quick-add-row" id="projSingleAddRow">
+          <input id="inpProjAddKeywords" placeholder="Thêm nhanh từ khóa (dấu phẩy hoặc dán thẳng List nhiều dòng • mặc định tự ghép Volume từ Lịch sử máy)..." onpaste="handleProjSingleInputPaste(event)" onkeydown="if(event.key==='Enter'){event.preventDefault();addCuratedKeywordsToProject(false);}" />
+          <button type="button" id="btnProjAddKeywords" onclick="addCuratedKeywordsToProject(false)" title="Mặc định: Thêm ngay vào dự án và tự động lấy Volume sẵn có từ Lịch sử máy (0 tốn API)">
+            <svg viewBox="0 0 24 24" width="14.5" height="14.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+            <span>Thêm vào Dự án</span>
+          </button>
+          <button type="button" class="btn-secondary proj-measure-api-btn" id="btnProjMeasureSingle" onclick="addCuratedKeywordsToProject(true)" title="Gọi mới trực tiếp Google Ads API để đo lại Volume mới nhất rồi lưu vào dự án">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
+            <span>Đo mới Volume</span>
+          </button>
+          <button type="button" class="btn-secondary proj-open-bulk-inline-btn" onclick="toggleProjBulkDrawer(true)" title="Mở khung dán danh sách từ khóa nhiều dòng hoặc tải file .txt / .csv">📋 Dán List nhiều dòng</button>
+        </div>
+
+        <!-- Expandable Bulk Keyword List Panel inside Saved Project -->
+        <div class="proj-bulk-panel" id="projBulkAddPanel" style="display:none">
+          <div class="proj-bulk-head">
+            <div class="proj-bulk-head-left">
+              <span class="proj-bulk-title">
+                <svg viewBox="0 0 24 24" width="14.5" height="14.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="8" y1="6" x2="21" y2="6"></line>
+                  <line x1="8" y1="12" x2="21" y2="12"></line>
+                  <line x1="8" y1="18" x2="15" y2="18"></line>
+                  <line x1="3" y1="6" x2="3.01" y2="6"></line>
+                  <line x1="3" y1="12" x2="3.01" y2="12"></line>
+                  <line x1="3" y1="18" x2="3.01" y2="18"></line>
+                  <line x1="19" y1="15" x2="19" y2="21"></line>
+                  <line x1="16" y1="18" x2="22" y2="18"></line>
+                </svg>
+                <span>Thêm nhanh List Từ khóa vào Dự án</span>
+              </span>
+              <span id="projBulkTotalBadge" class="proj-header-count">0 từ</span>
+              <span id="projBulkDiffBadges" class="proj-bulk-diff-wrap"></span>
+            </div>
+
+            <div class="proj-bulk-tools">
+              <button type="button" class="btn-sm btn-secondary proj-tool-mini-btn" onclick="pasteClipboardToProjBulk()" title="Dán nhanh danh sách từ khóa đang lưu trong Clipboard">📋 Dán Clipboard</button>
+              <label for="projBulkFileInput" class="btn-sm btn-secondary proj-tool-mini-btn" style="margin:0;cursor:pointer;" title="Nạp danh sách từ khóa từ file .txt hoặc .csv (hỗ trợ cả file xuất từ Excel, GSC, Google Keyword Planner)">📂 Nạp file (.txt/.csv)</label>
+              <input type="file" id="projBulkFileInput" accept=".txt,.csv,.tsv" style="display:none" onchange="handleProjBulkFileUpload(event)" />
+              <button type="button" class="btn-sm btn-secondary proj-tool-mini-btn" id="btnClearProjBulk" style="display:none" onclick="clearProjBulkTextarea()" title="Xóa trắng khung nhập danh sách">Xóa trắng</button>
+              <button type="button" class="collapse-toggle-btn" onclick="toggleProjBulkDrawer(false)" title="Thu gọn khung thêm List để quay lại ô 1 dòng">
+                <span>Thu gọn</span>
+                <span class="collapse-chevron-badge" aria-hidden="true">
+                  <svg class="trend-collapse-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="17 11 12 6 7 11"></polyline>
+                    <polyline points="17 18 12 13 7 18"></polyline>
+                  </svg>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <textarea id="inpProjBulkKeywords" rows="5" spellcheck="false" placeholder="Dán danh sách từ khóa vào đây (mỗi dòng 1 từ, dấu phẩy, hoặc copy trực tiếp cả cột/bảng từ Excel &amp; Google Sheets)...&#10;VD:&#10;ổ cứng ssd samsung 1tb&#10;ssd samsung 990 pro&#10;ssd nvme gen 4&#10;(Nhấn Ctrl + Enter để thêm ngay vào dự án • Giữ nguyên toàn bộ từ khóa &amp; dữ liệu cũ đã có)" oninput="updateProjBulkCounter()" onkeydown="onProjBulkTextareaKey(event)"></textarea>
+
+          <div class="proj-bulk-footer">
+            <div class="proj-bulk-actions-left">
+              <button type="button" id="btnSubmitProjBulk" onclick="submitProjBulkKeywords(false)" title="Mặc định (Ctrl + Enter): Thêm danh sách vào dự án và tự động ghép Volume sẵn có từ Lịch sử máy (0 tốn API)">
+                <svg viewBox="0 0 24 24" width="14.5" height="14.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                <span>Thêm vào Dự án</span>
+              </button>
+
+              <button type="button" class="btn-secondary proj-measure-api-btn" id="btnMeasureProjBulk" onclick="submitProjBulkKeywords(true)" title="Gọi mới trực tiếp Google Ads API để đo lại Volume mới nhất cho danh sách này rồi thêm vào dự án">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
+                <span>Đo mới Volume &amp; Thêm</span>
+              </button>
+
+              <label class="proj-bulk-opt-lbl" id="lblProjBulkRankWrap" title="Tự động quét nối tiếp Thứ hạng Top 100 Google VN (Serper.dev / DataForSEO) cho danh sách vừa nạp">
+                <input type="checkbox" id="chkProjBulkCheckRank" style="width:auto" onchange="onProjBulkOptionChange()" />
+                <span id="txtProjBulkCheckRank">🎯 Check Rank luôn</span>
+              </label>
+            </div>
+
+            <div id="projBulkFileHint" class="proj-bulk-file-hint">Mặc định tự ghép Volume từ Lịch sử máy • Ctrl + Enter để thêm</div>
+          </div>
+        </div>
+
+        <!-- Expandable GSC Keyword Gap Discovery Drawer inside Saved Project -->
+        <div class="proj-gsc-gap-panel" id="projGscGapPanel" style="display:none">
+          <div class="proj-bulk-head">
+            <div class="proj-bulk-head-left">
+              <span class="proj-bulk-title" style="color:var(--ok-text);">
+                <span>💡 Từ khóa Thực tế trên GSC chưa có trong Dự án</span>
+              </span>
+              <span id="projGscGapCountBadge" class="proj-header-count">0 từ</span>
+              <span id="projGscGapSourceHint" style="font-size:11.5px;color:var(--text-muted);"></span>
+            </div>
+
+            <div class="proj-bulk-tools">
+              <input
+                type="text"
+                id="inpProjGscGapFilter"
+                placeholder="🔍 Lọc nhanh từ khóa / URL..."
+                oninput="renderProjGscGapDrawerTable()"
+                style="width:205px;height:28px;font-size:12px;padding:0 9px;border-radius:7px;"
+              />
+              <button type="button" class="btn-sm" id="btnAddSelectedGscGaps" onclick="importSelectedGscGapsToProject()" title="Thêm các từ khóa GSC đang tích chọn vào dự án (tự ghép sẵn Volume Ads từ lịch sử máy, 0 tốn API)">
+                <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                <span id="lblAddSelectedGscGaps">Thêm đã chọn</span>
+              </button>
+              <button type="button" class="collapse-toggle-btn" onclick="toggleProjGscGapPanel(false)" title="Thu gọn danh sách gợi ý từ khóa GSC">
+                <span>Thu gọn</span>
+                <span class="collapse-chevron-badge" aria-hidden="true">
+                  <svg class="trend-collapse-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="17 11 12 6 7 11"></polyline>
+                    <polyline points="17 18 12 13 7 18"></polyline>
+                  </svg>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div id="projGscGapTableWrap" class="proj-gsc-gap-table-wrap"></div>
+        </div>
+      </section>
+
+      <!-- Clear Analysis Provenance Banner (Explains exact mechanism, parameters & actions for current view) -->
+      <section id="analysisContextBar" class="analysis-context-bar" style="display:none"></section>
+
+      <!-- KPI Summary Cards (Click to quick-filter by Page Type) -->
+      <section class="kpi-grid" id="kpiGridSection">
+        <div class="kpi-card" id="kpi-all" onclick="quickFilterPageType('')">
+          <div class="kpi-head-row">
+            <div class="kpi-label">Tổng Từ khóa Dự án</div>
+            <span class="prov-badge prov-raw" data-tip="Đếm trực tiếp từ danh sách từ khóa gốc trả về bởi Google Ads API">GỐC API</span>
+          </div>
+          <div class="kpi-value" id="valTotalKw">0</div>
+          <div class="kpi-sub" id="subTopicClusters">0 từ khóa có Volume &gt; 0</div>
+        </div>
+        <div class="kpi-card" id="kpi-rising" onclick="quickFilterRisingTrend()" data-tip="Số từ khóa có biến động 3 tháng gần nhất tăng từ +18% trở lên — Bấm để lọc xem riêng các từ đang tăng">
+          <div class="kpi-head-row">
+            <div class="kpi-label">Tổng Lượt Tìm / Tháng</div>
+            <span class="prov-badge prov-raw" data-tip="Tổng cộng trực tiếp avgMonthlySearches gốc từ Google Ads API (đã tự khử trùng các biến thể dùng chung rổ Volume)">GỐC API</span>
+          </div>
+          <div class="kpi-value" id="valTotalVol">0</div>
+          <div class="kpi-sub" id="subRisingCount">0 từ khóa tăng mạnh ≥ +18% (3 tháng qua)</div>
+        </div>
+        <div class="kpi-card kpi-inferred inferred-ui-item" id="kpi-Category" onclick="quickFilterPageType('Category')">
+          <div class="kpi-head-row">
+            <div class="kpi-label">Trang Danh mục</div>
+            <span class="prov-badge prov-inferred" data-tip="Ước tính từ khóa trang gom sản phẩm: Danh mục gốc, danh mục hãng, danh mục con theo giá/nhu cầu/thông số">TỰ SUY</span>
+          </div>
+          <div class="kpi-value" id="valCatCount" style="color:var(--pt-cat-text)">0</div>
+          <div class="kpi-sub">Bấm để lọc riêng Danh mục</div>
+        </div>
+        <div class="kpi-card kpi-inferred inferred-ui-item" id="kpi-Product_SKU" onclick="quickFilterPageType('Product_SKU')">
+          <div class="kpi-head-row">
+            <div class="kpi-label">Chi tiết Sản phẩm (SKU)</div>
+            <span class="prov-badge prov-inferred" data-tip="Ước tính từ khóa chứa mã dòng máy / model cụ thể">TỰ SUY</span>
+          </div>
+          <div class="kpi-value" id="valSkuCount" style="color:var(--pt-sku-text)">0</div>
+          <div class="kpi-sub">Bấm để lọc riêng Model/SKU</div>
+        </div>
+        <div class="kpi-card kpi-inferred inferred-ui-item" id="kpi-Blog_Guide" onclick="quickFilterPageType('Blog_Guide')">
+          <div class="kpi-head-row">
+            <div class="kpi-label">Bài Tư vấn / Blog</div>
+            <span class="prov-badge prov-inferred" data-tip="Ước tính từ khóa chứa từ hỏi, so sánh, top list, review">TỰ SUY</span>
+          </div>
+          <div class="kpi-value" id="valBlogCount" style="color:var(--pt-blg-text)">0</div>
+          <div class="kpi-sub">Bấm để lọc riêng Bài Blog</div>
+        </div>
+      </section>
+
+      <!-- Analytics Charts Grid: Left = Multi-Month Trend Chart | Right = Google Ads DEVICE Donut Chart -->
+      <div id="analyticsChartsGrid" class="analytics-charts-grid" style="display:none">
+        <section id="trendChartSection" class="trend-card" style="display:none"></section>
+        <section id="deviceChartSection" class="device-card" style="display:none"></section>
+      </div>
+
+      <!-- Floating Bottom Bulk Selection Dock (Zero Layout Shift) -->
+      <section id="bulkActionBar" class="bulk-floating-dock" style="display:none">
+        <div class="bulk-dock-left">
+          <span class="bulk-count-pill">Đã chọn <b id="lblSelectedCount">0</b> từ</span>
+          <button id="btnSelectAllFiltered" class="btn-sm btn-secondary" onclick="selectAllFilteredKeywords()" style="display:none"></button>
+          <button class="btn-sm btn-secondary" onclick="clearAllSelection()">Bỏ chọn</button>
+        </div>
+        <span class="bulk-dock-divider"></span>
+        <div class="bulk-dock-right">
+          <button class="btn-sm btn-purple" id="btnDockAiCluster" onclick="runGeminiClustering()" title="Dùng Gemini AI phân cụm chủ đề &amp; gợi ý URL cho các từ khóa đang tích chọn">✦ AI Quy hoạch Cụm</button>
+          <div class="export-split-wrap export-split-sm export-drop-up" id="bulkExportDropdown">
+            <button type="button" class="btn-sm btn-success export-unified-btn" onclick="toggleExportFormatMenu(event, 'bulkExportDropdown')" title="Xuất dữ liệu các dòng đang chọn: Copy dán thẳng Google Sheets, File Excel (.xlsx) hoặc CSV">
+              <svg class="export-lead-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+              <span class="export-btn-lbl">Xuất dữ liệu</span>
+              <svg class="export-chev-icon" viewBox="0 0 24 24" width="11.5" height="11.5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
+            <div class="export-dropdown-menu">
+              <button type="button" class="export-menu-item" onclick="copyTableForGoogleSheets(true)">
+                <div class="export-menu-head-row">
+                  <span class="export-menu-title">📋 Copy dán thẳng Google Sheets</span>
+                  <span class="export-menu-badge">Ctrl + V</span>
+                </div>
+                <span class="export-menu-sub">Sao chép các dòng đang chọn (tự tách cột &amp; giữ chuẩn số nguyên 368000)</span>
+              </button>
+              <div class="export-menu-divider"></div>
+              <button type="button" class="export-menu-item" onclick="exportExcelWorkbook(true)">
+                <span class="export-menu-title">📊 Tải File Excel Dữ liệu Thô (.xlsx)</span>
+                <span class="export-menu-sub">Xuất riêng các dòng đang chọn ra file .xlsx bảng trắng thuần</span>
+              </button>
+              <button type="button" class="export-menu-item" onclick="exportCsvExcel(true)">
+                <span class="export-menu-title">📄 Tải File CSV Thuần (.csv)</span>
+                <span class="export-menu-sub">Xuất riêng các dòng đang chọn ra bảng phẳng UTF-8 BOM</span>
+              </button>
+            </div>
+          </div>
+          <button class="btn-sm btn-secondary" onclick="copySelectedKeywords()" title="Sao chép danh sách tên từ khóa đã chọn (mỗi dòng 1 từ)">📋 Copy danh sách</button>
+          <button class="btn-sm btn-secondary" onclick="openSaveToProjectModal(true)" title="Lưu các từ khóa đang tích chọn vào Dự án">📁 Lưu vào Dự án</button>
+          <div class="bulk-assign-group inferred-ui-item" title="Gán thủ công loại trang SEO đích cho các từ khóa đang chọn">
+            <select id="bulkPageTypeSelect" onchange="clearFieldError(this)">
+              <option value="">-- Gán loại trang SEO --</option>
+              <option value="Category">Danh mục (Category)</option>
+              <option value="Product_SKU">Sản phẩm (SKU)</option>
+              <option value="Blog_Guide">Bài Blog / Tư vấn</option>
+            </select>
+            <button class="btn-sm" onclick="applyBulkPageType()">Gán trang</button>
+          </div>
+          <button class="btn-sm btn-secondary proj-measure-api-btn" onclick="measureSelectedKeywordsLiveVolume()" title="Gọi mới trực tiếp Google Ads API để đo lại Volume mới nhất cho các từ khóa đang tích chọn">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
+            <span>Đo mới Volume</span>
+          </button>
+          <button class="btn-sm btn-secondary" onclick="openRankCheckModal()">🔎 Check Rank &amp; SERP</button>
+          <button class="btn-sm btn-danger" onclick="deleteSelectedKeywords()">🗑 Xóa đã chọn</button>
+        </div>
+      </section>
+
+      <!-- Data Table with Compact 1-Row View & Pagination Header -->
+      <section class="table-wrap" id="tableWrapSection">
+        <div class="table-loading-bar" id="tableLoadingBar"></div>
+        <div class="table-loading-overlay" id="tableLoadingOverlay" aria-hidden="true">
+          <div class="table-loading-pill">
+            <span class="loading-spinner"></span>
+            <span id="tableLoadingText">Đang tải dữ liệu từ khóa...</span>
+          </div>
+        </div>
+        <div class="table-top-bar">
+          <div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap;min-width:0;">
+            <div class="view-toggle">
+              <button id="btnViewFlat" class="active" onclick="setViewMode('flat')">Danh sách Từ khóa Chi tiết</button>
+              <button id="btnViewCluster" onclick="setViewMode('cluster')">Gom Cụm Trang Đích</button>
+            </div>
+            <div class="table-quick-search-wrap" id="tableQuickSearchWrap">
+              <svg class="tqs-lead-icon" viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7.5"></circle>
+                <line x1="21" y1="21" x2="16.4" y2="16.4"></line>
+              </svg>
+              <input
+                id="inpTableQuickSearch"
+                type="text"
+                autocomplete="off"
+                spellcheck="false"
+                data-lpignore="true"
+                data-form-type="other"
+                placeholder="Tìm nhanh từ khóa trong danh sách..."
+                title="Gõ từ khóa hoặc mã sản phẩm để tìm nhanh trong danh sách (hỗ trợ có dấu &amp; không dấu, dùng dấu phẩy để tìm nhiều mã cùng lúc • Nhấn Esc để xóa)"
+                oninput="onTableQuickSearchInput(this.value)"
+                onkeydown="onTableQuickSearchKeydown(event)"
+              />
+              <button type="button" class="tqs-clear-btn" id="btnClearTableQuickSearch" style="display:none" onclick="clearTableQuickSearch(true)" title="Xóa tìm kiếm (Esc)" aria-label="Xóa tìm kiếm">
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+              </button>
+            </div>
+            <div id="activeFilterChips" class="active-filter-chips"></div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <span id="lblFilteredCount" style="font-size:12.5px;color:var(--text-secondary);font-weight:600;font-variant-numeric:tabular-nums;">0</span>
+            <div class="export-split-wrap export-split-sm" id="tableExportDropdown">
+              <button type="button" class="btn-sm btn-success export-unified-btn table-export-btn" id="btnTableExportXlsx" onclick="toggleExportFormatMenu(event, 'tableExportDropdown')" title="Xuất dữ liệu bảng hiện tại: Copy dán thẳng Google Sheets, File Excel (.xlsx) hoặc CSV">
+                <svg class="export-lead-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                <span class="export-btn-lbl">Xuất dữ liệu</span>
+                <svg class="export-chev-icon" viewBox="0 0 24 24" width="11.5" height="11.5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </button>
+              <div class="export-dropdown-menu">
+                <button type="button" class="export-menu-item" onclick="copyTableForGoogleSheets()">
+                  <div class="export-menu-head-row">
+                    <span class="export-menu-title">📋 Copy dán thẳng Google Sheets</span>
+                    <span class="export-menu-badge">Ctrl + V</span>
+                  </div>
+                  <span class="export-menu-sub">Tự tách cột &amp; nhận chuẩn 100% số nguyên 368000 trên cả Google Sheets Việt Nam lẫn Quốc tế</span>
+                </button>
+                <div class="export-menu-divider"></div>
+                <button type="button" class="export-menu-item" onclick="exportExcelWorkbook()">
+                  <span class="export-menu-title">📊 Tải File Excel Dữ liệu Thô (.xlsx)</span>
+                  <span class="export-menu-sub">Đa Sheet bảng trắng thuần (không màu nền/khung, số nguyên gốc không dấu phẩy)</span>
+                </button>
+                <button type="button" class="export-menu-item" onclick="exportCsvExcel()">
+                  <span class="export-menu-title">📄 Tải File CSV Thuần (.csv)</span>
+                  <span class="export-menu-sub">Bảng phẳng UTF-8 BOM nhẹ để nạp sang công cụ khác</span>
+                </button>
+              </div>
+            </div>
+            <select id="topPageSizeSelect" class="page-size-select" onchange="changePageSize(this.value)">
+              <option value="25">25 dòng/trang</option>
+              <option value="50" selected>50 dòng/trang</option>
+              <option value="100">100 dòng/trang</option>
+              <option value="200">200 dòng/trang</option>
+            </select>
+          </div>
+        </div>
+        <div id="tableContainer"></div>
+        <div id="paginationContainer"></div>
+      </section>
+
+      <!-- ===================================================================== -->
+      <!-- DEDICATED WORKSPACE 3: GOOGLE SEARCH CONSOLE (GSC)                    -->
+      <!-- ===================================================================== -->
+      <div id="gscWorkspaceSection" class="analytics-workspace-wrap" style="display:none">
+        <section class="card analytics-ctrl-card">
+          <div class="analytics-ctrl-head">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span style="font-weight:700;font-size:14.5px;color:var(--text);">📈 Phân tích Google Search Console</span>
+              <span id="gscConnBadge" class="status-pop-badge off" style="font-size:11px;padding:2px 9px;">Chưa kết nối</span>
+              <span class="ga4-speed-badge" id="lblGscSpeedBadge" style="display:none;"></span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button type="button" class="mini-icon-btn" id="btnSyncGscSites" style="display:none;width:28px;height:28px;font-size:13.5px;" onclick="syncGscSitesUi()" title="Cập nhật lại danh sách Website từ Google Search Console (khi Gmail vừa có thêm trang mới)">↻</button>
+            </div>
+          </div>
+
+          <div id="gscOnboardingBox" class="analytics-onboard-box" style="display:none"></div>
+
+          <div id="gscDailyControlsWrap" style="display:none;flex-direction:column;gap:11px;">
+            <div class="analytics-form-grid-4">
+              <div>
+                <label>Website / Domain Property trên GSC</label>
+                <select id="selGscSiteUrl" onchange="onChangeGscSiteSelect(this.value)">
+                  <option value="">-- Chọn Website --</option>
+                </select>
+              </div>
+              <div>
+                <label>Khung thời gian dữ liệu</label>
+                <select id="selGscDays" onchange="onChangeGscDaysPreset(this.value)">
+                  <option value="7">7 ngày gần nhất</option>
+                  <option value="28" selected>28 ngày gần nhất (Chuẩn SEO)</option>
+                  <option value="90">90 ngày (3 tháng)</option>
+                  <option value="180">180 ngày (6 tháng)</option>
+                  <option value="365">365 ngày (12 tháng)</option>
+                  <option value="480">16 tháng (Tối đa GSC)</option>
+                  <option value="custom">Tùy chọn từ ngày → đến ngày...</option>
+                </select>
+              </div>
+              <div>
+                <label>Thiết bị tìm kiếm</label>
+                <select id="selGscDevice">
+                  <option value="" selected>Tất cả thiết bị (Mobile + Desktop + Tablet)</option>
+                  <option value="MOBILE">📱 Chỉ Mobile</option>
+                  <option value="DESKTOP">💻 Chỉ Desktop</option>
+                  <option value="TABLET">📟 Chỉ Tablet</option>
+                </select>
+              </div>
+              <div>
+                <label>Giới hạn số từ khóa tải về</label>
+                <select id="selGscRowLimit">
+                  <option value="1000">Tối đa 1.000 từ khóa</option>
+                  <option value="2500" selected>Tối đa 2.500 từ khóa (Nhanh)</option>
+                  <option value="5000">Tối đa 5.000 từ khóa</option>
+                  <option value="10000">Tối đa 10.000 từ khóa</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="gscCustomDateRow" class="analytics-custom-dates" style="display:none">
+              <div>
+                <label>Từ ngày (YYYY-MM-DD)</label>
+                <input type="date" id="inpGscStartDate" />
+              </div>
+              <div>
+                <label>Đến ngày (YYYY-MM-DD)</label>
+                <input type="date" id="inpGscEndDate" />
+              </div>
+            </div>
+
+            <div class="form-actions" style="justify-content:space-between;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <button type="button" id="btnRunGscAnalyze" onclick="runGscAnalysis()">🚀 Tải &amp; Phân tích GSC</button>
+                <button type="button" class="btn-secondary" id="btnSaveGscSnapshot" onclick="saveCurrentAnalyticsSnapshotUi('gsc')" title="Chốt và lưu vĩnh viễn bảng số liệu GSC kỳ đang mở vào SQLite (vượt giới hạn 16 tháng của Google)">📌 Lưu Snapshot</button>
+                <button type="button" class="btn-secondary" id="btnOpenGscSnapshots" onclick="openAnalyticsSnapshotModal('gsc')" title="Mở kho lưu trữ các bản Snapshot GSC / GA4 / Toàn Phễu để xem lại 0ms hoặc đối chiếu chéo kỳ">
+                  <span>🕒 Snapshot</span>
+                  <span id="lblGscSnapCount" class="proj-header-count" style="margin-left:4px;">0</span>
+                </button>
+                <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12.5px;color:var(--text);">
+                  <input type="checkbox" id="chkGscComparePrev" checked style="width:auto" />
+                  <span>So sánh với kỳ trước (Δ Clicks / Δ Position)</span>
+                </label>
+                <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12.5px;color:var(--text-secondary);">
+                  <input type="checkbox" id="chkGscBypassCache" style="width:auto" />
+                  <span>Bỏ qua đệm 4 giờ (tải mới 100%)</span>
+                </label>
+              </div>
+              <div id="gscLastSyncHint" style="font-size:12px;color:var(--text-muted);"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- GSC Snapshot Restore / Cross-Period Comparison Banner -->
+        <section id="gscSnapshotBanner" class="snapshot-active-banner" style="display:none"></section>
+
+        <!-- GSC 4 KPI Cards -->
+        <section id="gscKpiGrid" class="analytics-kpi-grid-4" style="display:none"></section>
+
+        <!-- GSC Collapsible Daily Clicks & Impressions SVG Chart -->
+        <section id="gscTrendCard" class="trend-card" style="display:none"></section>
+
+        <!-- GSC 1-Click Opportunity Filter Strip -->
+        <section id="gscLensBar" class="serp-rank-overview" style="display:none"></section>
+
+        <!-- GSC Floating Bulk Selection Dock -->
+        <section id="gscBulkDock" class="bulk-floating-dock" style="display:none">
+          <div class="bulk-dock-left">
+            <span class="bulk-count-pill">Đã chọn <b id="lblGscSelectedCount">0</b> từ GSC</span>
+            <button type="button" id="btnGscSelectAllFiltered" class="btn-sm btn-secondary" onclick="selectAllFilteredGscQueries()" style="display:none"></button>
+            <button type="button" class="btn-sm btn-secondary" onclick="clearGscSelection()">Bỏ chọn</button>
+          </div>
+          <span class="bulk-dock-divider"></span>
+          <div class="bulk-dock-right">
+            <div class="export-split-wrap export-split-sm export-drop-up" id="gscBulkExportDropdown">
+              <button type="button" class="btn-sm btn-success export-unified-btn" onclick="toggleExportFormatMenu(event, 'gscBulkExportDropdown')" title="Xuất dữ liệu các dòng GSC đang chọn: Copy dán thẳng Google Sheets, File Excel (.xlsx) hoặc CSV">
+                <svg class="export-lead-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                <span class="export-btn-lbl">Xuất dữ liệu</span>
+                <svg class="export-chev-icon" viewBox="0 0 24 24" width="11.5" height="11.5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </button>
+              <div class="export-dropdown-menu">
+                <button type="button" class="export-menu-item" onclick="copyTableForGoogleSheets(true)">
+                  <div class="export-menu-head-row">
+                    <span class="export-menu-title">📋 Copy dán thẳng Google Sheets</span>
+                    <span class="export-menu-badge">Ctrl + V</span>
+                  </div>
+                  <span class="export-menu-sub">Sao chép các dòng GSC đang chọn để dán thẳng vào Google Sheets</span>
+                </button>
+                <div class="export-menu-divider"></div>
+                <button type="button" class="export-menu-item" onclick="exportExcelWorkbook(true)">
+                  <span class="export-menu-title">📊 Tải File Excel Dữ liệu Thô (.xlsx)</span>
+                  <span class="export-menu-sub">Xuất riêng các dòng đang chọn ra file .xlsx bảng trắng thuần</span>
+                </button>
+                <button type="button" class="export-menu-item" onclick="exportCsvExcel(true)">
+                  <span class="export-menu-title">📄 Tải File CSV Thuần (.csv)</span>
+                  <span class="export-menu-sub">Xuất riêng các dòng đang chọn ra file CSV UTF-8 BOM</span>
+                </button>
+              </div>
+            </div>
+            <button type="button" class="btn-sm" onclick="enrichSelectedGscWithLiveAds()" title="Gọi Google Ads API đo Volume 12 tháng mới nhất cho các từ khóa GSC đang chọn">📊 Đo Volume Ads</button>
+            <button type="button" class="btn-sm btn-secondary" onclick="pushGscSelectedToLiveRankCheck()" title="Đẩy danh sách từ khóa này sang tab Check Rank để quét vị trí Top 100 thực tế hôm nay qua Serper.dev">🎯 Check Rank Live</button>
+            <button type="button" class="btn-sm btn-secondary" onclick="saveGscSelectedToProject()" title="Lưu các từ khóa thực tế này từ GSC vào Dự án SEO ở cột trái">📁 Lưu vào Dự án</button>
+            <button type="button" class="btn-sm btn-secondary" onclick="copyGscSelectedKeywords()">📋 Copy từ khóa</button>
+          </div>
+        </section>
+
+        <!-- GSC Main Data Table -->
+        <section class="table-wrap" id="gscTableWrapSection">
+          <div class="table-loading-bar" id="gscLoadingBar"></div>
+          <div class="table-top-bar">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div class="view-toggle" id="gscSubViewToggle">
+                <button type="button" id="btnGscView-queries" class="active" onclick="setGscSubView('queries')" data-tip="Danh sách từ khóa thực tế trên Google Search đối chiếu lượng tìm kiếm Google Ads">🔑 Queries × Search Volume</button>
+                <button type="button" id="btnGscView-pages" onclick="setGscSubView('pages')" data-tip="Danh sách các URL trang đích đang nhận lượt nhấp và hiển thị từ Google">📄 Pages (URL)</button>
+                <button type="button" id="btnGscView-cannibal" onclick="setGscSubView('cannibal')" data-tip="[Tự suy] Phát hiện từ khóa bị từ 2 URL trở lên cùng chia ≥ 12% Impressions trên Google">⚠️ Cannibalization <span class="prov-badge prov-inferred" style="margin-left:3px;">TỰ SUY</span></button>
+              </div>
+              <input id="inpGscQuickSearch" placeholder="🔍 Lọc nhanh Query hoặc URL..." oninput="onGscFilterChange()" style="width:230px;height:31px;font-size:12.5px;padding:4px 10px;" />
+              <div id="gscActivePageFilterChip"></div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn-sm btn-secondary" id="btnGscEnrichMissingAds" style="display:none" onclick="enrichMissingGscAdsTop()" title="Gọi Google Ads API đo bổ sung Volume cho các từ khóa GSC đứng đầu bảng chưa có Volume">📊 Đo Volume các từ thiếu</button>
+              <span id="lblGscTableCount" style="font-size:12.5px;color:var(--text-secondary);font-weight:600;font-variant-numeric:tabular-nums;">0 dòng</span>
+              <div class="export-split-wrap export-split-sm" id="gscTableExportDropdown">
+                <button type="button" class="btn-sm btn-success export-unified-btn table-export-btn" id="btnGscTableExport" onclick="toggleExportFormatMenu(event, 'gscTableExportDropdown')" title="Xuất dữ liệu Google Search Console: Copy dán thẳng Google Sheets, File Excel (.xlsx) hoặc CSV">
+                  <svg class="export-lead-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                  <span class="export-btn-lbl">Xuất dữ liệu</span>
+                  <svg class="export-chev-icon" viewBox="0 0 24 24" width="11.5" height="11.5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </button>
+                <div class="export-dropdown-menu">
+                  <button type="button" class="export-menu-item" onclick="copyTableForGoogleSheets()">
+                    <div class="export-menu-head-row">
+                      <span class="export-menu-title">📋 Copy dán thẳng Google Sheets</span>
+                      <span class="export-menu-badge">Ctrl + V</span>
+                    </div>
+                    <span class="export-menu-sub">Sao chép bảng GSC đang mở (tự tách cột &amp; giữ chuẩn kiểu Số nguyên/Số thực)</span>
+                  </button>
+                  <div class="export-menu-divider"></div>
+                  <button type="button" class="export-menu-item" onclick="exportExcelWorkbook()">
+                    <span class="export-menu-title">📊 Tải File Excel Dữ liệu Thô (.xlsx)</span>
+                    <span class="export-menu-sub">Báo cáo GSC 4 Sheet bảng trắng thuần không định dạng</span>
+                  </button>
+                  <button type="button" class="export-menu-item" onclick="exportCsvExcel()">
+                    <span class="export-menu-title">📄 Tải File CSV Thuần (.csv)</span>
+                    <span class="export-menu-sub">Bảng phẳng UTF-8 BOM nhẹ để nạp sang công cụ khác</span>
+                  </button>
+                </div>
+              </div>
+              <select id="selGscPageSize" class="page-size-select" onchange="changeGscPageSize(this.value)">
+                <option value="25">25 dòng/trang</option>
+                <option value="50" selected>50 dòng/trang</option>
+                <option value="100">100 dòng/trang</option>
+                <option value="200">200 dòng/trang</option>
+              </select>
+            </div>
+          </div>
+          <div id="gscTableContainer"></div>
+          <div id="gscPaginationContainer"></div>
+        </section>
+      </div>
+
+      <!-- ===================================================================== -->
+      <!-- DEDICATED WORKSPACE 4: GOOGLE ANALYTICS 4 (GA4)                       -->
+      <!-- ===================================================================== -->
+      <div id="ga4WorkspaceSection" class="analytics-workspace-wrap" style="display:none">
+        <section class="card analytics-ctrl-card">
+          <div class="analytics-ctrl-head">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <span id="lblGa4CtrlCardTitle" style="font-weight:700;font-size:14.5px;color:var(--text);">📊 Phân tích Trang Đích SEO &amp; Chuyển đổi (GA4)</span>
+              <span id="ga4ConnBadge" class="status-pop-badge off" style="font-size:11px;padding:2px 9px;">Chưa kết nối</span>
+              <span class="ga4-speed-badge" id="lblGa4FunnelSpeedBadge" style="display:none;"></span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="mini-icon-btn" id="btnSyncGa4Props" style="display:none;width:28px;height:28px;font-size:13.5px;" onclick="syncGa4PropertiesUi()" title="Cập nhật lại danh sách GA4 Property (khi Gmail vừa được thêm tài sản mới)">↻</button>
+            </div>
+          </div>
+
+          <div id="ga4OnboardingBox" class="analytics-onboard-box" style="display:none"></div>
+
+          <div id="ga4DailyControlsWrap" style="display:none;flex-direction:column;gap:11px;">
+            <div id="ga4TopFormGrid" class="analytics-form-grid-4">
+              <div id="wrapFunnelGscField" style="display:none;">
+                <label>Nguồn Google Search Console (GSC)</label>
+                <div id="ga4FunnelGscSelectWrap"></div>
+              </div>
+              <div id="wrapGa4PropField">
+                <label>Tài sản Google Analytics 4 (Property)</label>
+                <select id="selGa4PropertyId" onchange="onChangeGa4PropertySelect(this.value)">
+                  <option value="">-- Chọn GA4 Property --</option>
+                </select>
+              </div>
+              <div id="wrapGa4ScopeField">
+                <label>Default Channel Group</label>
+                <select id="selGa4ChannelScope">
+                  <option value="organic" selected>🔍 Organic Search (Chỉ kênh SEO)</option>
+                  <option value="all">🌐 All Channels (Toàn bộ kênh)</option>
+                </select>
+              </div>
+              <div id="wrapGa4DaysField">
+                <label>Khung thời gian dữ liệu</label>
+                <select id="selGa4Days" onchange="onChangeGa4DaysPreset(this.value)">
+                  <optgroup label="📅 Theo Tháng Lịch (Chốt KPI Tháng)">
+                    <option value="last_month">📅 Tháng trước (Trọn tháng chốt KPI)</option>
+                    <option value="this_month">📅 Tháng này (Từ đầu tháng)</option>
+                    <option value="months_3">📅 3 Tháng gần nhất (Theo tháng)</option>
+                    <option value="months_6">📅 6 Tháng gần nhất (Theo tháng)</option>
+                    <option value="months_12">📅 12 Tháng gần nhất (Theo tháng)</option>
+                  </optgroup>
+                  <optgroup label="⏱ Khung Ngày Linh Hoạt">
+                    <option value="7">7 ngày gần nhất</option>
+                    <option value="28" selected>28 ngày gần nhất (Chuẩn SEO)</option>
+                    <option value="90">90 ngày (3 tháng)</option>
+                    <option value="180">180 ngày (6 tháng)</option>
+                    <option value="365">365 ngày (12 tháng)</option>
+                    <option value="custom">Tùy chọn từ ngày → đến ngày...</option>
+                  </optgroup>
+                </select>
+              </div>
+              <div id="wrapGa4LimitField">
+                <label>Giới hạn dòng Landing Pages</label>
+                <select id="selGa4RowLimit">
+                  <option value="500">Top 500 Landing Pages</option>
+                  <option value="2000" selected>Top 2.000 Landing Pages (Chuẩn)</option>
+                  <option value="5000">Top 5.000 Landing Pages</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="ga4CustomDateRow" class="analytics-custom-dates" style="display:none">
+              <div>
+                <label>Từ ngày (YYYY-MM-DD)</label>
+                <input type="date" id="inpGa4StartDate" />
+              </div>
+              <div>
+                <label>Đến ngày (YYYY-MM-DD)</label>
+                <input type="date" id="inpGa4EndDate" />
+              </div>
+            </div>
+
+            <div class="form-actions" style="justify-content:space-between;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <button type="button" id="btnRunGa4Analyze" onclick="runGa4Analysis()">🚀 Tải &amp; Phân tích GA4</button>
+                <button type="button" class="btn-purple funnel-top-ai-btn" id="btnRunFunnelAiAudit" style="display:none;" onclick="runFunnelWeeklyAiAuditUi(false)" title="Dùng Gemini 4 Hydrogen đọc trực tiếp bảng Toàn Phễu URL &amp; Site Search để lập Checklist hành động SEO tuần này">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" aria-hidden="true">
+                    <path d="M12 2.5L14.35 8.65L20.5 11L14.35 13.35L12 19.5L9.65 13.35L3.5 11L9.65 8.65L12 2.5Z" fill="currentColor"/>
+                  </svg>
+                  <span>AI Kiểm Toán Tuần</span>
+                </button>
+                <button type="button" class="btn-secondary" id="btnSaveGa4Snapshot" onclick="saveCurrentAnalyticsSnapshotUi('auto_ga4')" title="Chốt và lưu vĩnh viễn bảng số liệu GA4 / Toàn Phễu kỳ đang mở vào SQLite">📌 Lưu Snapshot</button>
+                <button type="button" class="btn-secondary" id="btnOpenGa4Snapshots" onclick="openAnalyticsSnapshotModal('auto_ga4')" title="Mở kho lưu trữ các bản Snapshot GA4 / Toàn Phễu / GSC để khôi phục 0ms hoặc đối chiếu kỳ">
+                  <span>🕒 Snapshot</span>
+                  <span id="lblGa4SnapCount" class="proj-header-count" style="margin-left:4px;">0</span>
+                </button>
+                <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12.5px;color:var(--text);">
+                  <input type="checkbox" id="chkGa4ComparePrev" checked style="width:auto" />
+                  <span id="lblGa4ComparePrevText">So sánh với kỳ trước (Δ Sessions % / Content Decay)</span>
+                </label>
+                <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12.5px;color:var(--text-secondary);">
+                  <input type="checkbox" id="chkGa4BypassCache" style="width:auto" />
+                  <span>Bỏ qua đệm 4 giờ (tải mới 100%)</span>
+                </label>
+              </div>
+              <div id="ga4LastSyncHint" style="font-size:12px;color:var(--text-muted);"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- GA4 / Full-Funnel Snapshot Restore & Comparison Banner -->
+        <section id="ga4SnapshotBanner" class="snapshot-active-banner" style="display:none"></section>
+
+        <!-- GA4 4 KPI Cards -->
+        <section id="ga4KpiGrid" class="analytics-kpi-grid-4" style="display:none"></section>
+
+        <!-- GA4 Collapsible Daily Sessions & Conversions SVG Chart -->
+        <section id="ga4TrendCard" class="trend-card" style="display:none"></section>
+
+        <!-- GA4 1-Click Health & ROI Filter Strip -->
+        <section id="ga4LensBar" class="serp-rank-overview" style="display:none"></section>
+
+        <!-- GA4 Floating Bulk Dock (For Internal Site Search Keywords) -->
+        <section id="ga4BulkDock" class="bulk-floating-dock" style="display:none">
+          <div class="bulk-dock-left">
+            <span class="bulk-count-pill">Đã chọn <b id="lblGa4SelectedCount">0</b> từ tìm nội bộ</span>
+            <button type="button" class="btn-sm btn-secondary" onclick="clearGa4Selection()">Bỏ chọn</button>
+          </div>
+          <span class="bulk-dock-divider"></span>
+          <div class="bulk-dock-right">
+            <div class="export-split-wrap export-split-sm export-drop-up" id="ga4BulkExportDropdown">
+              <button type="button" class="btn-sm btn-success export-unified-btn" onclick="toggleExportFormatMenu(event, 'ga4BulkExportDropdown')" title="Xuất dữ liệu các dòng GA4 đang chọn: Copy dán thẳng Google Sheets, File Excel (.xlsx) hoặc CSV">
+                <svg class="export-lead-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                <span class="export-btn-lbl">Xuất dữ liệu</span>
+                <svg class="export-chev-icon" viewBox="0 0 24 24" width="11.5" height="11.5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </button>
+              <div class="export-dropdown-menu">
+                <button type="button" class="export-menu-item" onclick="copyTableForGoogleSheets(true)">
+                  <div class="export-menu-head-row">
+                    <span class="export-menu-title">📋 Copy dán thẳng Google Sheets</span>
+                    <span class="export-menu-badge">Ctrl + V</span>
+                  </div>
+                  <span class="export-menu-sub">Sao chép các dòng đang chọn để dán thẳng vào Google Sheets</span>
+                </button>
+                <div class="export-menu-divider"></div>
+                <button type="button" class="export-menu-item" onclick="exportExcelWorkbook(true)">
+                  <span class="export-menu-title">📊 Tải File Excel Dữ liệu Thô (.xlsx)</span>
+                  <span class="export-menu-sub">Xuất báo cáo GA4 dữ liệu thô 5 Sheet (.xlsx)</span>
+                </button>
+                <button type="button" class="export-menu-item" onclick="exportCsvExcel(true)">
+                  <span class="export-menu-title">📄 Tải File CSV Thuần (.csv)</span>
+                  <span class="export-menu-sub">Xuất bảng phẳng CSV UTF-8 BOM theo cột đang chọn</span>
+                </button>
+              </div>
+            </div>
+            <button type="button" class="btn-sm" onclick="enrichSelectedGa4SiteSearchWithAds()">📊 Đo Volume Google Ads</button>
+            <button type="button" class="btn-sm btn-secondary" onclick="pushGa4SiteSearchToRankCheck()">🎯 Check Rank Google</button>
+            <button type="button" class="btn-sm btn-secondary" onclick="pushGa4SiteSearchToQuickDiscover()">🔍 Mở rộng Từ khóa</button>
+          </div>
+        </section>
+
+        <!-- GA4 Main Data Table -->
+        <section class="table-wrap" id="ga4TableWrapSection">
+          <div class="table-loading-bar" id="ga4LoadingBar"></div>
+          <div class="ga4-view-tabs-header">
+            <div class="ga4-underline-tabs" id="ga4SubViewToggle">
+              <button type="button" id="btnGa4View-kpi_summary" class="ga4-utab active" onclick="setGa4SubView('kpi_summary')" data-tip="Bảng tổng hợp 7 chỉ số KPI báo cáo Website (GA4 × GSC Vị trí TB) &amp; phân rã theo từng tháng">📋 KPI Tổng hợp</button>
+              <button type="button" id="btnGa4View-pages" class="ga4-utab" onclick="setGa4SubView('pages')" data-tip="Đo phiên truy cập, tỷ lệ tương tác và chuyển đổi theo từng trang đích (Landing Page)">📄 Landing Pages</button>
+              <button type="button" id="btnGa4View-all_pages" class="ga4-utab" onclick="setGa4SubView('all_pages')" data-tip="Tất cả các trang được xem trên Website (Page Path, Page Title &amp; tổng lượt xem Views)">📑 Pages &amp; Screens</button>
+              <button type="button" id="btnGa4View-sources" class="ga4-utab" onclick="setGa4SubView('sources')" data-tip="Chi tiết lưu lượng theo Nguồn / Phương tiện (google / organic, Direct và danh sách Website Referral trỏ về)">🔗 Source / Referral</button>
+              <button type="button" id="btnGa4View-site_search" class="ga4-utab" onclick="setGa4SubView('site_search')" data-tip="Các từ khóa khách hàng trực tiếp gõ vào ô tìm kiếm nội bộ trên Website">🔍 Site Search</button>
+              <button type="button" id="btnGa4View-channels" class="ga4-utab" onclick="setGa4SubView('channels')" data-tip="Tỷ trọng lưu lượng theo nhóm kênh nguồn truy cập mặc định và loại thiết bị">🌐 Channels &amp; Devices</button>
+              <div id="ga4CustomViewsStrip" class="ga4-custom-views-strip" style="display:none;"></div>
+            </div>
+            <button type="button" class="ga4-add-view-btn" onclick="openGa4CustomViewModal()" data-tip="Tạo thêm Tab View riêng với nguồn dữ liệu, bộ lọc và các cột chỉ số tùy chọn">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+              <span>Tạo View</span>
+            </button>
+          </div>
+          <div class="table-top-bar ga4-table-top-bar">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;">
+              <input id="inpGa4QuickSearch" placeholder="🔍 Lọc nhanh URL, Nguồn Referral, Từ khóa..." oninput="onGa4FilterChange()" style="width:285px;max-width:100%;height:32px;font-size:12.5px;padding:4px 11px;" />
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn-sm btn-secondary ga4-tool-btn" id="btnGa4CustomizeCols" onclick="openGa4ColumnModal()" data-tip="Bật/tắt các cột chỉ số dữ liệu hiển thị cho bảng hiện tại">⚙ Tùy chỉnh cột</button>
+              <span id="lblGa4TableCount" style="font-size:12.5px;color:var(--text-secondary);font-weight:600;font-variant-numeric:tabular-nums;">0 dòng</span>
+              <div class="export-split-wrap export-split-sm" id="ga4TableExportDropdown">
+                <button type="button" class="btn-sm btn-success export-unified-btn table-export-btn" id="btnGa4TableExport" onclick="toggleExportFormatMenu(event, 'ga4TableExportDropdown')" title="Xuất dữ liệu Google Analytics 4: Copy dán thẳng Google Sheets, File Excel (.xlsx) hoặc CSV">
+                  <svg class="export-lead-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                  <span class="export-btn-lbl">Xuất dữ liệu</span>
+                  <svg class="export-chev-icon" viewBox="0 0 24 24" width="11.5" height="11.5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </button>
+                <div class="export-dropdown-menu">
+                  <button type="button" class="export-menu-item" onclick="copyTableForGoogleSheets()">
+                    <div class="export-menu-head-row">
+                      <span class="export-menu-title">📋 Copy dán thẳng Google Sheets</span>
+                      <span class="export-menu-badge">Ctrl + V</span>
+                    </div>
+                    <span class="export-menu-sub">Sao chép bảng View GA4 đang mở theo đúng các cột tùy chỉnh để dán vào Google Sheets</span>
+                  </button>
+                  <div class="export-menu-divider"></div>
+                  <button type="button" class="export-menu-item" onclick="exportExcelWorkbook()">
+                    <span class="export-menu-title">📊 Tải File Excel Dữ liệu Thô (.xlsx)</span>
+                    <span class="export-menu-sub">Báo cáo GA4 5 Sheet bảng trắng thuần không định dạng</span>
+                  </button>
+                  <button type="button" class="export-menu-item" onclick="exportCsvExcel()">
+                    <span class="export-menu-title">📄 Tải File CSV Thuần (.csv)</span>
+                    <span class="export-menu-sub">Bảng phẳng UTF-8 BOM theo đúng các cột đang hiển thị</span>
+                  </button>
+                </div>
+              </div>
+              <select id="selGa4PageSize" class="page-size-select" onchange="changeGa4PageSize(this.value)">
+                <option value="25">25 dòng/trang</option>
+                <option value="50" selected>50 dòng/trang</option>
+                <option value="100">100 dòng/trang</option>
+                <option value="200">200 dòng/trang</option>
+              </select>
+            </div>
+          </div>
+          <div id="ga4TableContainer"></div>
+          <div id="ga4PaginationContainer"></div>
+        </section>
+
+        <!-- ================================================================= -->
+        <!-- GA4 × GSC FULL-FUNNEL MATRIX, SITE SEARCH RADAR & WEEKLY AI AUDIT -->
+        <!-- ================================================================= -->
+        <div id="ga4FullFunnelSection" class="ga4-funnel-wrap" style="display:none">
+          <!-- 1. 4 Full-Funnel Summary KPI Cards -->
+          <section id="ga4FunnelKpiGrid" class="analytics-kpi-grid-4" style="display:none"></section>
+
+          <!-- 2. Collapsible Weekly AI Growth Audit Report Card -->
+          <section class="card ga4-ai-audit-card" id="ga4FunnelAiAuditCard" style="display:none">
+            <div class="ga4-ai-audit-head" onclick="onFunnelAiAuditHeadClick(event)">
+              <div class="ga4-ai-audit-head-left">
+                <span class="ga4-ai-audit-title">✦ Bản Kiểm Toán Tăng Trưởng Tuần (Gemini AI)</span>
+                <span class="prov-badge prov-ai" id="lblFunnelAiModelBadge">gemini-4-hydrogen</span>
+                <span id="lblFunnelAiTimeHint" style="font-size:11.5px;color:var(--text-muted);"></span>
+              </div>
+              <div class="ga4-ai-audit-head-right">
+                <button type="button" class="btn-sm btn-secondary" onclick="copyFunnelAiAuditMarkdown(event)" title="Sao chép toàn bộ bản kiểm toán Markdown vào Clipboard">📋 Sao chép</button>
+                <button type="button" class="btn-sm btn-secondary" id="btnRerunFunnelAiAudit" onclick="runFunnelWeeklyAiAuditUi(true)" title="Gọi lại Gemini AI phân tích mới nhất (bỏ qua đệm 6 giờ)">↻ Phân tích lại</button>
+                <button type="button" class="collapse-toggle-btn" id="btnToggleFunnelAiAudit" onclick="toggleFunnelAiAuditCollapse(event)">
+                  <span id="lblToggleFunnelAiAudit">Thu gọn</span>
+                  <span class="collapse-chevron-badge">
+                    <svg class="trend-collapse-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>
+                  </span>
+                </button>
+              </div>
+            </div>
+            <div id="ga4FunnelAiAuditBody" class="ga4-ai-audit-body"></div>
+          </section>
+
+          <!-- 4. 1-Click Full-Funnel & Site Search Radar Lens Bar -->
+          <section id="ga4FunnelLensBar" class="serp-rank-overview" style="display:none"></section>
+
+          <!-- 5. Unified Full-Funnel URL Matrix / Site Search Radar Data Table -->
+          <section class="table-wrap" id="ga4FunnelTableWrap">
+            <div class="table-loading-bar" id="ga4FunnelLoadingBar"></div>
+            <div class="table-top-bar ga4-table-top-bar">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;">
+                <div class="table-quick-search-wrap" id="ga4FunnelQuickSearchWrap" style="width:305px;">
+                  <svg class="tqs-lead-icon" viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7.5"></circle>
+                    <line x1="21" y1="21" x2="16.4" y2="16.4"></line>
+                  </svg>
+                  <input
+                    id="inpGa4FunnelQuickSearch"
+                    type="text"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="Tìm nhanh URL, Tiêu đề trang hoặc Từ khóa (0ms)..."
+                    oninput="onGa4FunnelQuickSearchInput(this.value)"
+                    onkeydown="if(event.key==='Escape'){this.value='';onGa4FunnelQuickSearchInput('');}"
+                  />
+                  <button type="button" class="tqs-clear-btn" id="btnClearGa4FunnelSearch" style="display:none" onclick="clearGa4FunnelQuickSearch()" title="Xóa lọc nhanh (Esc)">
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                  </button>
+                </div>
+                <button type="button" class="btn-sm btn-secondary" id="btnRefreshFullFunnel" style="height:31px;" onclick="runFullFunnelAnalysis(true)" title="Bỏ qua bộ đệm 4 giờ, gọi mới trực tiếp từ Google Search Console &amp; GA4 API">
+                  ↻ Tải mới API
+                </button>
+              </div>
+
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span id="lblGa4FunnelTableCount" style="font-size:12.5px;color:var(--text-secondary);font-weight:600;font-variant-numeric:tabular-nums;">0 dòng</span>
+                <div class="export-split-wrap export-split-sm" id="ga4FunnelExportDropdown">
+                  <button type="button" class="btn-sm btn-success export-unified-btn table-export-btn" id="btnGa4FunnelTableExport" onclick="toggleExportFormatMenu(event, 'ga4FunnelExportDropdown')" title="Xuất dữ liệu Toàn Phễu GSC × GA4: Copy dán thẳng Google Sheets, File Excel (.xlsx) hoặc CSV">
+                    <svg class="export-lead-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                    <span class="export-btn-lbl">Xuất dữ liệu</span>
+                    <svg class="export-chev-icon" viewBox="0 0 24 24" width="11.5" height="11.5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                  </button>
+                  <div class="export-dropdown-menu">
+                    <button type="button" class="export-menu-item" onclick="copyTableForGoogleSheets()">
+                      <div class="export-menu-head-row">
+                        <span class="export-menu-title">📋 Copy dán thẳng Google Sheets</span>
+                        <span class="export-menu-badge">Ctrl + V</span>
+                      </div>
+                      <span class="export-menu-sub">Sao chép bảng Toàn Phễu URL hoặc Radar Site Search đang mở (giữ chuẩn 100% số nguyên)</span>
+                    </button>
+                    <div class="export-menu-divider"></div>
+                    <button type="button" class="export-menu-item" onclick="exportExcelWorkbook()">
+                      <span class="export-menu-title">📊 Tải File Excel Dữ liệu Thô (.xlsx)</span>
+                      <span class="export-menu-sub">Xuất đủ 2 Sheet (Toàn Phễu URL GSC × GA4 &amp; Radar Site Search) bảng trắng thuần</span>
+                    </button>
+                    <button type="button" class="export-menu-item" onclick="exportCsvExcel()">
+                      <span class="export-menu-title">📄 Tải File CSV Thuần (.csv)</span>
+                      <span class="export-menu-sub">Bảng phẳng UTF-8 BOM nhẹ để nạp sang công cụ khác</span>
+                    </button>
+                  </div>
+                </div>
+                <select id="selGa4FunnelPageSize" class="page-size-select" onchange="changeGa4FunnelPageSize(this.value)">
+                  <option value="25">25 dòng/trang</option>
+                  <option value="50" selected>50 dòng/trang</option>
+                  <option value="100">100 dòng/trang</option>
+                  <option value="200">200 dòng/trang</option>
+                </select>
+              </div>
+            </div>
+            <div id="ga4FunnelTableContainer"></div>
+            <div id="ga4FunnelPaginationContainer"></div>
+          </section>
+        </div>
+
+        <!-- ================================================================= -->
+        <!-- GA4 CUSTOM REPORT EXPLORER (Dynamic Dimensions × Metrics Builder) -->
+        <!-- ================================================================= -->
+        <div id="ga4ExplorerSection" class="ga4-explorer-wrap" style="display:none">
+          <!-- 1. Saved Custom Reports Library & 1-Click Starter Templates Bar -->
+          <section class="card ga4-saved-bar-card">
+            <div class="ga4-saved-bar-top">
+              <div class="ga4-saved-bar-left">
+                <button type="button" class="btn-sm btn-secondary ga4-new-draft-btn" id="btnGa4NewCustomDraft" onclick="startNewGa4CustomDraft()" title="Khởi tạo bảng báo cáo tùy chỉnh mới">
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                  <span>Bảng mới</span>
+                </button>
+                <div id="ga4SavedReportsStrip" class="ga4-saved-strip"></div>
+              </div>
+
+              <div class="export-split-wrap export-split-sm" id="ga4TemplateDropdown">
+                <button type="button" class="btn-sm btn-secondary ga4-tpl-trigger-btn" onclick="toggleExportFormatMenu(event, 'ga4TemplateDropdown')" title="Nạp nhanh các mẫu bảng phân tích GA4 thực chiến cho SEO">
+                  <span>⚡ Mẫu gợi ý</span>
+                  <svg class="export-chev-icon" viewBox="0 0 24 24" width="11.5" height="11.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </button>
+                <div class="export-dropdown-menu" style="width:345px;">
+                  <button type="button" class="export-menu-item" onclick="applyGa4StarterTemplate('lp_source')">
+                    <span class="export-menu-title">📄×🔗 Trang Đích × Nguồn Traffic</span>
+                    <span class="export-menu-sub">Landing Page + Source / Medium: xem từng URL nhận phiên từ Google, Direct hay Web Referral nào</span>
+                  </button>
+                  <button type="button" class="export-menu-item" onclick="applyGa4StarterTemplate('url_monthly')">
+                    <span class="export-menu-title">📑×📅 Lịch sử URL theo Tháng</span>
+                    <span class="export-menu-sub">Page Path + Year Month: theo dõi tăng giảm Views &amp; Sessions của từng trang qua các tháng</span>
+                  </button>
+                  <button type="button" class="export-menu-item" onclick="applyGa4StarterTemplate('page_events')">
+                    <span class="export-menu-title">⚡×📑 Trang × Sự kiện Chuyển đổi (Event Name)</span>
+                    <span class="export-menu-sub">Page Path + Event Name: bóc tách sự kiện click gọi, Zalo, form, mua hàng nổ ở URL nào</span>
+                  </button>
+                  <button type="button" class="export-menu-item" onclick="applyGa4StarterTemplate('referrer_url')">
+                    <span class="export-menu-title">🌐×📑 Link Referral Chi tiết → Trang Nhận</span>
+                    <span class="export-menu-sub">Page Referrer + Page Path (chỉ kênh Referral): xem URL bài báo/backlink ngoài dẫn khách về trang nào</span>
+                  </button>
+                  <button type="button" class="export-menu-item" onclick="applyGa4StarterTemplate('device_city')">
+                    <span class="export-menu-title">📱×📍 Thiết bị × Tỉnh/Thành phố</span>
+                    <span class="export-menu-sub">Device Category + City: cơ cấu người dùng Mobile/Desktop theo khu vực địa lý &amp; tỷ lệ chuyển đổi</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 2. Collapsible 3-Column Custom Report Builder Card -->
+          <section class="card ga4-builder-card" id="ga4BuilderCard">
+            <div class="ga4-builder-head" onclick="onGa4BuilderHeadClick(event)">
+              <div class="ga4-builder-head-left">
+                <span class="ga4-builder-title" id="lblGa4BuilderTitle">🧩 Thiết kế Bảng Báo cáo Tùy chỉnh</span>
+                <span class="ga4-builder-summary-pill" id="lblGa4BuilderSummary">2 Dimensions × 5 Metrics</span>
+                <span class="ga4-speed-badge" id="lblGa4CustomSpeedBadge" style="display:none;"></span>
+              </div>
+              <div class="ga4-builder-head-right">
+                <button type="button" class="btn-sm btn-secondary" id="btnGa4FetchCustomMeta" onclick="syncGa4CustomPropertyMetadataUi(event)" title="Quét danh mục Custom Dimensions &amp; Custom Metrics riêng (cài qua GTM) của GA4 Property đang chọn">
+                  ↻ Quét Custom Fields
+                </button>
+                <button type="button" class="collapse-toggle-btn" id="btnToggleGa4Builder" onclick="toggleGa4BuilderCollapse(event)" title="Thu gọn / Mở khung thiết kế cột để ưu tiên không gian xem bảng dữ liệu">
+                  <svg class="collapse-lead-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
+                  <span id="lblToggleGa4Builder">Thu gọn</span>
+                  <span class="collapse-chevron-badge">
+                    <svg class="trend-collapse-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"></polyline></svg>
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div id="ga4BuilderBody" class="ga4-builder-body">
+              <div class="ga4-builder-grid-3">
+                <!-- Column 1: Dimensions -->
+                <div class="ga4-picker-col">
+                  <div class="ga4-picker-col-head">
+                    <span class="ga4-picker-col-title">1. Hàng phân tích (Dimensions)</span>
+                    <span class="ga4-picker-cnt" id="lblGa4DimPickedCnt">0 / 6</span>
+                  </div>
+                  <div id="ga4PickedDimsChips" class="ga4-picked-chips-box"></div>
+                  <input type="text" id="inpGa4DimSearch" class="ga4-picker-search" placeholder="🔍 Tìm Dimension (VD: landing, source, month, event...)" oninput="renderGa4BuilderPickers()" />
+                  <div id="ga4DimPickerList" class="ga4-picker-scroll-list"></div>
+                </div>
+
+                <!-- Column 2: Metrics -->
+                <div class="ga4-picker-col">
+                  <div class="ga4-picker-col-head">
+                    <span class="ga4-picker-col-title">2. Cột chỉ số (Metrics)</span>
+                    <div style="display:inline-flex;align-items:center;gap:6px;">
+                      <span class="ga4-picker-cnt" id="lblGa4MetPickedCnt">0 chỉ số</span>
+                      <button type="button" class="mini-icon-btn" style="height:21px;padding:0 6px;font-size:11px;" onclick="resetGa4CustomDefaultMetrics()" title="Đặt lại nhóm chỉ số SEO chuẩn">Mặc định</button>
+                    </div>
+                  </div>
+                  <div id="ga4PickedMetsChips" class="ga4-picked-chips-box"></div>
+                  <input type="text" id="inpGa4MetSearch" class="ga4-picker-search" placeholder="🔍 Tìm Metric (VD: sessions, users, views, rate, revenue...)" oninput="renderGa4BuilderPickers()" />
+                  <div id="ga4MetPickerList" class="ga4-picker-scroll-list"></div>
+                </div>
+
+                <!-- Column 3: Channel Scope, Server-side Filters & Save/Run Actions -->
+                <div class="ga4-picker-col ga4-filter-action-col">
+                  <div class="ga4-picker-col-head">
+                    <span class="ga4-picker-col-title">3. Bộ lọc API &amp; Lưu Bảng</span>
+                    <button type="button" class="mini-icon-btn" style="height:22px;padding:0 8px;font-size:11px;color:var(--primary);border-color:rgba(59,130,246,0.35);" onclick="addGa4CustomFilterRow()">+ Thêm lọc</button>
+                  </div>
+
+                  <div class="ga4-builder-opts-grid">
+                    <div>
+                      <label>Phạm vi Kênh của bảng</label>
+                      <select id="selGa4CustomScope" onchange="onGa4CustomOptionChange()">
+                        <option value="inherit">Theo thanh chọn phía trên</option>
+                        <option value="all" selected>🌐 All Channels (Mọi kênh)</option>
+                        <option value="organic">🔍 Organic Search (Chỉ SEO)</option>
+                        <option value="google_organic">🇬 Chỉ google / organic</option>
+                        <option value="referral">🔗 Chỉ Referral (Web ngoài)</option>
+                        <option value="direct">🎯 Chỉ Direct (Trực tiếp)</option>
+                        <option value="paid_search">💰 Chỉ Paid Search (Ads)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label>Số dòng tải tối đa</label>
+                      <select id="selGa4CustomLimit" onchange="onGa4CustomOptionChange()">
+                        <option value="250">Top 250 dòng (Siêu nhanh)</option>
+                        <option value="1000" selected>Top 1.000 dòng (Chuẩn)</option>
+                        <option value="2500">Top 2.500 dòng</option>
+                        <option value="5000">Top 5.000 dòng</option>
+                        <option value="10000">Top 10.000 dòng</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div id="ga4CustomFiltersList" class="ga4-custom-filters-list"></div>
+
+                  <div id="ga4CompatNoticeBox" class="ga4-compat-notice" style="display:none;"></div>
+
+                  <div class="ga4-builder-cta-bar">
+                    <button type="button" id="btnRunGa4CustomReport" class="ga4-run-custom-btn" onclick="executeGa4CustomReport(false)">
+                      <span>⚡ Tạo &amp; Xem Bảng Dữ Liệu</span>
+                    </button>
+                    <div class="ga4-save-btns-row">
+                      <button type="button" class="btn-secondary" id="btnUpdateGa4SavedReport" style="display:none;flex:1;" onclick="updateActiveGa4SavedReportUi()" title="Ghi đè cấu hình mới vào bảng đã lưu đang mở">
+                        💾 Cập nhật bảng
+                      </button>
+                      <button type="button" class="btn-secondary" id="btnSaveAsNewGa4Report" style="flex:1;" onclick="promptSaveNewGa4CustomReportUi()" title="Lưu cấu trúc bảng này vào SQLite để mở lại 1 chạm bất cứ lúc nào">
+                        💾 Lưu bảng tùy chọn
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 3. Dynamic Custom Report Result Table -->
+          <section class="table-wrap" id="ga4CustomTableWrap">
+            <div class="table-loading-bar" id="ga4CustomLoadingBar"></div>
+            <div class="table-top-bar ga4-table-top-bar">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;">
+                <div class="table-quick-search-wrap" id="ga4CustomQuickSearchWrap" style="width:295px;">
+                  <svg class="tqs-lead-icon" viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7.5"></circle>
+                    <line x1="21" y1="21" x2="16.4" y2="16.4"></line>
+                  </svg>
+                  <input
+                    id="inpGa4CustomQuickSearch"
+                    type="text"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="Tìm nhanh trên mọi cột trong bảng (0ms)..."
+                    oninput="onGa4CustomQuickSearchInput(this.value)"
+                    onkeydown="if(event.key==='Escape'){this.value='';onGa4CustomQuickSearchInput('');}"
+                  />
+                  <button type="button" class="tqs-clear-btn" id="btnClearGa4CustomSearch" style="display:none" onclick="clearGa4CustomQuickSearch()" title="Xóa lọc nhanh (Esc)">
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                  </button>
+                </div>
+                <button type="button" class="btn-sm btn-secondary" id="btnForceRefreshGa4Custom" style="display:none;height:31px;" onclick="executeGa4CustomReport(true)" title="Bỏ qua bộ đệm 4 giờ, gọi mới trực tiếp từ Google Analytics 4 API">
+                  ↻ Tải mới API
+                </button>
+              </div>
+
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span id="lblGa4CustomTableCount" style="font-size:12.5px;color:var(--text-secondary);font-weight:600;font-variant-numeric:tabular-nums;">0 dòng</span>
+                <div class="export-split-wrap export-split-sm" id="ga4CustomExportDropdown">
+                  <button type="button" class="btn-sm btn-success export-unified-btn table-export-btn" id="btnGa4CustomTableExport" onclick="toggleExportFormatMenu(event, 'ga4CustomExportDropdown')" title="Xuất bảng Báo cáo Tùy chỉnh GA4: Copy dán thẳng Google Sheets, File Excel (.xlsx) hoặc CSV">
+                    <svg class="export-lead-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                    <span class="export-btn-lbl">Xuất dữ liệu</span>
+                    <svg class="export-chev-icon" viewBox="0 0 24 24" width="11.5" height="11.5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                  </button>
+                  <div class="export-dropdown-menu">
+                    <button type="button" class="export-menu-item" onclick="copyTableForGoogleSheets()">
+                      <div class="export-menu-head-row">
+                        <span class="export-menu-title">📋 Copy dán thẳng Google Sheets</span>
+                        <span class="export-menu-badge">Ctrl + V</span>
+                      </div>
+                      <span class="export-menu-sub">Sao chép đúng cấu trúc bảng tùy chỉnh đang mở (giữ chuẩn 100% số nguyên)</span>
+                    </button>
+                    <div class="export-menu-divider"></div>
+                    <button type="button" class="export-menu-item" onclick="exportExcelWorkbook()">
+                      <span class="export-menu-title">📊 Tải File Excel Dữ liệu Thô (.xlsx)</span>
+                      <span class="export-menu-sub">Bảng trắng thuần không định dạng kèm Sheet thông tin &amp; Tổng cộng</span>
+                    </button>
+                    <button type="button" class="export-menu-item" onclick="exportCsvExcel()">
+                      <span class="export-menu-title">📄 Tải File CSV Thuần (.csv)</span>
+                      <span class="export-menu-sub">Bảng phẳng UTF-8 BOM theo đúng các cột Dimensions &amp; Metrics đã chọn</span>
+                    </button>
+                  </div>
+                </div>
+                <select id="selGa4CustomPageSize" class="page-size-select" onchange="changeGa4CustomPageSize(this.value)">
+                  <option value="25">25 dòng/trang</option>
+                  <option value="50" selected>50 dòng/trang</option>
+                  <option value="100">100 dòng/trang</option>
+                  <option value="200">200 dòng/trang</option>
+                </select>
+              </div>
+            </div>
+            <div id="ga4CustomTableContainer"></div>
+            <div id="ga4CustomPaginationContainer"></div>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Modal: Keyword Detail & 12-Month Seasonality + SERP Top 10 -->
+  <div id="detailModal" class="modal-backdrop" onclick="closeModalOnBackdrop(event, 'detailModal')">
+    <div class="modal-box" style="max-width:840px">
+      <div class="modal-header">
+        <div>
+          <h2 id="dtKeywordTitle" style="font-size:18px;"></h2>
+          <div id="dtKeywordMeta" style="font-size:12px;color:var(--text-muted);margin-top:3px;"></div>
+        </div>
+        <button class="btn-sm btn-secondary" onclick="closeModal('detailModal')" title="Đóng bảng chi tiết (Esc)">✕ Đóng</button>
+      </div>
+      <div id="dtContent"></div>
+    </div>
+  </div>
+
+  <!-- Modal: Check Rank & Live SERP Google VN (Serper.dev + DataForSEO) -->
+  <div id="rankCheckModal" class="modal-backdrop" onclick="closeModalOnBackdrop(event, 'rankCheckModal')">
+    <div class="modal-box" style="max-width:510px">
+      <div class="modal-header">
+        <h3>🔎 Check Rank Từ khóa &amp; SERP Google VN</h3>
+        <button class="btn-sm btn-secondary" onclick="closeModal('rankCheckModal')">✕</button>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <div>
+          <label>Tên miền Website cần Check Rank (để trống nếu chỉ phân tích Top 10 đối thủ)</label>
+          <input id="inpRankTargetDomain" placeholder="VD: example.com" onkeydown="if(event.key==='Enter'){event.preventDefault();executeRankCheck();}" />
+        </div>
+        <div>
+          <label>Phạm vi từ khóa kiểm tra</label>
+          <select id="selRankScope"></select>
+        </div>
+        <div>
+          <label>Độ sâu quét thứ hạng Google VN (Tự dừng sớm khi thấy Domain)</label>
+          <select id="selRankDepth" onchange="onChangeRankCheckDepth(this.value)">
+            <option value="30">🎯 Top 30 (tối đa 3 trang • 1–3 credit/từ)</option>
+            <option value="50" selected>🎯 Top 50 (tối đa 5 trang • mặc định)</option>
+            <option value="100">🎯 Top 100 (tối đa 10 trang • 1–10 credit/từ)</option>
+          </select>
+        </div>
+        <div>
+          <label>Công cụ thực thi SERP</label>
+          <select id="selRankProvider">
+            <option value="auto">⚡ Tự động thông minh (Ưu tiên Serper.dev → DataForSEO)</option>
+            <option value="serper">🚀 Serper.dev (Tốc độ ~1s • Tặng 2.500 lượt free)</option>
+            <option value="dataforseo">📊 DataForSEO Live Organic SERP</option>
+          </select>
+        </div>
+        <label style="display:inline-flex;align-items:center;gap:8px;margin:0;cursor:pointer;font-size:12.5px;">
+          <input type="checkbox" id="chkRankBypassCache" style="width:auto" />
+          <span>Bỏ qua Cache 7 ngày (gọi quét trực tiếp mới hoàn toàn)</span>
+        </label>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+          <button class="btn-secondary" onclick="closeModal('rankCheckModal')">Hủy</button>
+          <button id="btnExecRankCheck" onclick="executeRankCheck()">🚀 Bắt đầu Check Rank</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Save Keywords to Project -->
+  <div id="saveToProjectModal" class="modal-backdrop" onclick="closeModalOnBackdrop(event, 'saveToProjectModal')">
+    <div class="modal-box" style="max-width:480px">
+      <div class="modal-header">
+        <h3>📁 Lưu Từ khóa vào Dự án</h3>
+        <button class="btn-sm btn-secondary" onclick="closeModal('saveToProjectModal')">✕</button>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <div id="saveProjCountSummary" style="font-size:13px;color:var(--text-secondary);background:var(--bg-input);padding:9px 12px;border-radius:8px;border:1px solid var(--border);"></div>
+        <div>
+          <label>Chọn Dự án đích *</label>
+          <select id="selSaveTargetProj" onchange="onChangeSaveTargetProj(this.value)"></select>
+        </div>
+        <div id="newSaveProjFields" style="display:none;flex-direction:column;gap:10px;padding:11px 12px;background:var(--bg-input);border:1px dashed var(--border);border-radius:8px;">
+          <div>
+            <label>Tên Dự án mới *</label>
+            <input id="inpSaveNewProjName" autocomplete="off" data-form-type="other" placeholder="VD: Ngành Bàn phím cơ 2027" oninput="clearFieldError(this)" />
+          </div>
+          <div>
+            <label>Tên miền Website (tùy chọn — để đối chiếu SERP)</label>
+            <input id="inpSaveNewProjDomain" autocomplete="off" data-form-type="other" placeholder="VD: example.com" />
+          </div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
+          <button type="button" class="btn-secondary" onclick="closeModal('saveToProjectModal')">Hủy</button>
+          <button type="button" onclick="confirmSaveToProject()">💾 Lưu vào Dự án</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Create / Edit Project -->
+  <div id="projectModal" class="modal-backdrop" onclick="closeModalOnBackdrop(event, 'projectModal')">
+    <div class="modal-box" style="max-width:480px">
+      <div class="modal-header">
+        <h3 id="projModalTitle">Tạo Dự án / Danh mục Sản phẩm Mới</h3>
+        <button class="btn-sm btn-secondary" onclick="closeModal('projectModal')">✕</button>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <div>
+          <label>Tên Dự án / Ngành hàng *</label>
+          <input id="inpProjName" placeholder="VD: Danh mục Laptop & Màn hình 2027" />
+        </div>
+        <div>
+          <label>Tên miền Website của bạn (để tự đối chiếu thứ hạng khi quét SERP)</label>
+          <input id="inpProjDomain" placeholder="VD: example.com (tùy chọn)" />
+        </div>
+        <div>
+          <label>Ghi chú mục tiêu SEO</label>
+          <input id="inpProjNotes" placeholder="VD: Mở rộng bộ lọc theo hãng & phân khúc giá" />
+        </div>
+        <div style="display:flex;justify-content:space-between;margin-top:6px;">
+          <button id="btnDeleteProj" class="btn-danger" style="display:none" onclick="confirmDeleteProject()">Xóa dự án này</button>
+          <div style="display:flex;gap:8px;margin-left:auto;">
+            <button class="btn-secondary" onclick="closeModal('projectModal')">Hủy</button>
+            <button onclick="saveProjectModal()">Lưu Dự án</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: API Settings (5 Feature Tabs — Locked Zero-Shift Frame) -->
+  <div id="settingsModal" class="modal-backdrop" onclick="closeModalOnBackdrop(event, 'settingsModal')">
+    <div class="modal-box settings-modal-box">
+      <div class="modal-header settings-modal-header">
+        <h3>⚙ Cài đặt Kết nối &amp; API</h3>
+        <button class="btn-sm btn-secondary" onclick="closeModal('settingsModal')">✕ Đóng</button>
+      </div>
+
+      <div class="settings-tabs-nav" id="settingsTabsNav">
+        <button type="button" class="settings-tab-btn active" data-stab="ads" onclick="switchSettingsTab('ads')">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <span>Google Ads</span>
+          <span class="stab-dot" id="stabDot-ads"></span>
+        </button>
+        <button type="button" class="settings-tab-btn" data-stab="gsc" onclick="switchSettingsTab('gsc')" data-tip="Cấu hình cổng OAuth cho Google Search Console">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          <span>GSC</span>
+          <span class="stab-dot" id="stabDot-gsc"></span>
+        </button>
+        <button type="button" class="settings-tab-btn" data-stab="ga4" onclick="switchSettingsTab('ga4')" data-tip="Cấu hình cổng OAuth cho Google Analytics 4 (hỗ trợ dùng chung cổng GSC hoặc tách riêng)">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+          <span>GA4</span>
+          <span class="stab-dot" id="stabDot-ga4"></span>
+        </button>
+        <button type="button" class="settings-tab-btn" data-stab="serp" onclick="switchSettingsTab('serp')">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
+          <span>Check Rank</span>
+          <span class="stab-dot" id="stabDot-serp"></span>
+        </button>
+        <button type="button" class="settings-tab-btn" data-stab="gemini" onclick="switchSettingsTab('gemini')">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"/></svg>
+          <span>Gemini AI</span>
+          <span class="stab-dot" id="stabDot-gemini"></span>
+        </button>
+      </div>
+
+      <div class="settings-tab-container">
+        <!-- TAB 1: GOOGLE ADS KEYWORD PLANNER -->
+        <div class="settings-tab-pane active" id="stabPane-ads">
+          <div class="settings-pane-card">
+            <div style="font-weight:700;margin-bottom:6px;color:var(--pt-cat-text)">Google Ads Keyword Planner API (Volume &amp; Xu hướng)</div>
+            <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:10px;line-height:1.5;">
+              <div>Redirect URI: <code id="stRedirectUri" style="color:var(--pt-flt-text);font-weight:600"></code></div>
+              <div id="stPublicRedirectUriRow" style="display:none;margin-top:2px;">
+                Subdomain URI: <code id="stPublicRedirectUri" style="color:var(--ok-text);font-weight:600"></code>
+              </div>
+            </div>
+            <div class="form-grid-2" style="margin-bottom:10px;">
+              <div>
+                <label>GOOGLE_CLIENT_ID</label>
+                <input id="stGoogleClientId" autocomplete="off" spellcheck="false" data-lpignore="true" data-form-type="other" />
+              </div>
+              <div>
+                <label>GOOGLE_CLIENT_SECRET</label>
+                <div class="input-with-eye">
+                  <input id="stGoogleClientSecret" type="text" class="secret-masked-input is-masked" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="Để nguyên nếu không đổi" />
+                  <button type="button" class="eye-toggle-btn" onclick="togglePasswordEye('stGoogleClientSecret', this)" title="Hiện / Ẩn Client Secret">👁</button>
+                </div>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
+              <a class="btn btn-sm" href="/api/auth/google/start?service=ads">🔑 Đăng nhập OAuth Google Ads</a>
+              <button type="button" class="btn-sm btn-secondary" onclick="loadSettingsAdsAccounts()">↻ Quét danh sách tài khoản Ads</button>
+            </div>
+            <div style="margin-bottom:10px;">
+              <label>Chọn nhanh tài khoản Google Ads con</label>
+              <select id="stAccountDropdown" onchange="onPickSettingsAccount()">
+                <option value="">-- Bấm "Quét danh sách tài khoản Ads" để liệt kê --</option>
+              </select>
+            </div>
+            <div class="form-grid-2">
+              <div>
+                <label>Customer ID tài khoản con (10 số)</label>
+                <input id="stCustomerId" placeholder="VD: 9180497893" />
+              </div>
+              <div>
+                <label>Login Customer ID / MCC (10 số)</label>
+                <input id="stLoginCustomerId" placeholder="VD: 5273631319" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: GOOGLE SEARCH CONSOLE (GSC) OAUTH -->
+        <div class="settings-tab-pane" id="stabPane-gsc">
+          <div class="settings-pane-card" id="settingsGscOAuthCard">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+              <div style="font-weight:700;color:var(--ok-text)">Khóa Google Cloud OAuth — Search Console (GSC)</div>
+              <span id="stGscOAuthBadge" class="status-pop-badge warn">🟠 Chưa nạp khóa</span>
+            </div>
+
+            <div class="settings-compact-guide">
+              <div><b>1.</b> Trên Google Cloud Project đã bật <code>Google Search Console API</code> → <b>Credentials → + Create credentials → OAuth client ID (Web application)</b>.</div>
+              <div><b>2.</b> Dán đường dẫn sau vào <b>Authorized redirect URIs</b> → bấm <b>Create</b>:</div>
+              <div class="settings-uri-list">
+                <div class="settings-uri-row">
+                  <span>Localhost:</span>
+                  <code id="stGscLocalRedirectUri" style="color:var(--pt-flt-text);font-weight:600"></code>
+                  <button type="button" class="mini-icon-btn" style="height:21px;padding:0 7px;font-size:11px;" onclick="copyRedirectUriText('stGscLocalRedirectUri')">📋 Copy</button>
+                </div>
+                <div id="stGscPublicRedirectRow" class="settings-uri-row" style="display:none;">
+                  <span>Subdomain:</span>
+                  <code id="stGscPublicRedirectUri" style="color:var(--ok-text);font-weight:600"></code>
+                  <button type="button" class="mini-icon-btn" style="height:21px;padding:0 7px;font-size:11px;" onclick="copyRedirectUriText('stGscPublicRedirectUri')">📋 Copy</button>
+                </div>
+              </div>
+              <div><b>3.</b> Điền khóa vào 2 ô bên dưới (hoặc nạp nhanh từ file <code>.json</code>) rồi bấm <b>Lưu &amp; Kết nối Gmail GSC</b>.</div>
+            </div>
+
+            <div class="form-grid-2" style="margin-bottom:11px;">
+              <div>
+                <label>GOOGLE_GSC_CLIENT_ID</label>
+                <input id="stGscGoogleClientId" autocomplete="off" spellcheck="false" data-lpignore="true" data-form-type="other" placeholder="...apps.googleusercontent.com" oninput="updateServiceOAuthBadges()" />
+              </div>
+              <div>
+                <label>GOOGLE_GSC_CLIENT_SECRET</label>
+                <div class="input-with-eye">
+                  <input id="stGscGoogleClientSecret" type="text" class="secret-masked-input is-masked" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="GOCSPX-..." oninput="updateServiceOAuthBadges()" />
+                  <button type="button" class="eye-toggle-btn" onclick="togglePasswordEye('stGscGoogleClientSecret', this)" title="Hiện / Ẩn Client Secret">👁</button>
+                </div>
+              </div>
+            </div>
+
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <div style="display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap;">
+                <button type="button" class="btn-sm" onclick="saveAndConnectServiceOAuth('gsc')">📈 Lưu &amp; Kết nối Gmail GSC</button>
+                <input type="file" id="inpGscOAuthJsonFile" accept=".json,application/json" style="display:none" onchange="onUploadServiceOAuthJson(this, 'gsc')" />
+                <button type="button" class="btn-sm btn-secondary" onclick="document.getElementById('inpGscOAuthJsonFile').click()" data-tip="Chọn file client_secret_*.json tải từ Google Cloud để tự điền nhanh vào 2 ô ở trên">📂 Điền từ file .json</button>
+                <button type="button" class="btn-sm btn-secondary" id="btnResetGscOAuth" style="display:none;color:var(--err-text);" onclick="clearServiceOAuthUi('gsc')" data-tip="Làm trống cả 2 ô Client ID và Client Secret ở trên">🗑 Xóa trống</button>
+              </div>
+              <span style="font-size:11px;color:var(--text-muted);">Độc lập 100% với Tab Google Ads</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: GOOGLE ANALYTICS 4 (GA4) OAUTH (SHARED GSC GATEWAY OR DEDICATED) -->
+        <div class="settings-tab-pane" id="stabPane-ga4">
+          <div class="settings-pane-card" id="settingsGa4OAuthCard">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+              <div style="font-weight:700;color:var(--pt-cat-text)">Cổng Google Cloud OAuth — Analytics 4 (GA4)</div>
+              <span id="stGa4OAuthBadge" class="status-pop-badge on">🔗 Dùng chung cổng GSC</span>
+            </div>
+
+            <label style="display:flex;align-items:center;gap:8px;padding:9px 11px;margin-bottom:11px;border-radius:8px;background:var(--bg-panel);border:1px solid var(--border);cursor:pointer;font-weight:600;color:var(--text);">
+              <input type="checkbox" id="chkGa4UseGscOAuth" checked style="width:16px;height:16px;margin:0;flex-shrink:0;" onchange="onToggleGa4UseGscGateway()" />
+              <span>Tận dụng chung cổng khóa OAuth với Tab GSC <span style="font-weight:400;color:var(--text-muted);">(Tiện lợi khi GSC &amp; GA4 được cấp trong cùng 1 mail / cùng Project)</span></span>
+            </label>
+
+            <div id="ga4SharedGatewayBox" class="settings-compact-guide" style="margin-bottom:12px;"></div>
+
+            <div id="ga4DedicatedFieldsWrap" style="display:none;">
+              <div class="settings-compact-guide">
+                <div><b>1.</b> Trên Google Cloud Project riêng của GA4 (đã bật <code>Analytics Admin API</code> &amp; <code>Analytics Data API</code>) → tạo <b>OAuth client ID (Web application)</b>.</div>
+                <div><b>2.</b> Dán đường dẫn sau vào <b>Authorized redirect URIs</b>:</div>
+                <div class="settings-uri-list">
+                  <div class="settings-uri-row">
+                    <span>Localhost:</span>
+                    <code id="stGa4LocalRedirectUri" style="color:var(--pt-flt-text);font-weight:600"></code>
+                    <button type="button" class="mini-icon-btn" style="height:21px;padding:0 7px;font-size:11px;" onclick="copyRedirectUriText('stGa4LocalRedirectUri')">📋 Copy</button>
+                  </div>
+                  <div id="stGa4PublicRedirectRow" class="settings-uri-row" style="display:none;">
+                    <span>Subdomain:</span>
+                    <code id="stGa4PublicRedirectUri" style="color:var(--ok-text);font-weight:600"></code>
+                    <button type="button" class="mini-icon-btn" style="height:21px;padding:0 7px;font-size:11px;" onclick="copyRedirectUriText('stGa4PublicRedirectUri')">📋 Copy</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="form-grid-2" style="margin-bottom:11px;">
+                <div>
+                  <label>GOOGLE_GA4_CLIENT_ID</label>
+                  <input id="stGa4GoogleClientId" autocomplete="off" spellcheck="false" data-lpignore="true" data-form-type="other" placeholder="...apps.googleusercontent.com" oninput="updateServiceOAuthBadges()" />
+                </div>
+                <div>
+                  <label>GOOGLE_GA4_CLIENT_SECRET</label>
+                  <div class="input-with-eye">
+                    <input id="stGa4GoogleClientSecret" type="text" class="secret-masked-input is-masked" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="GOCSPX-..." oninput="updateServiceOAuthBadges()" />
+                    <button type="button" class="eye-toggle-btn" onclick="togglePasswordEye('stGa4GoogleClientSecret', this)" title="Hiện / Ẩn Client Secret">👁</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <div style="display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap;">
+                <button type="button" class="btn-sm" onclick="saveAndConnectServiceOAuth('ga4')">📊 Lưu &amp; Kết nối Gmail GA4</button>
+                <span id="ga4DedicatedHeaderBtns" style="display:none;align-items:center;gap:7px;">
+                  <input type="file" id="inpGa4OAuthJsonFile" accept=".json,application/json" style="display:none" onchange="onUploadServiceOAuthJson(this, 'ga4')" />
+                  <button type="button" class="btn-sm btn-secondary" onclick="document.getElementById('inpGa4OAuthJsonFile').click()" data-tip="Chọn file client_secret_*.json tải từ Google Cloud Project riêng của GA4 để tự điền 2 ô ở trên">📂 Điền từ file .json</button>
+                  <button type="button" class="btn-sm btn-secondary" id="btnResetGa4OAuth" style="display:none;color:var(--err-text);" onclick="clearServiceOAuthUi('ga4')" data-tip="Làm trống cả 2 ô Client ID và Client Secret riêng của GA4 ở trên">🗑 Xóa trống</button>
+                </span>
+              </div>
+              <span style="font-size:11px;color:var(--text-muted);" id="ga4IsolationNote">Độc lập với GSC &amp; Google Ads</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: CHECK RANK & SERP (SERPER + DATAFORSEO) -->
+        <div class="settings-tab-pane" id="stabPane-serp">
+          <div class="settings-pane-card">
+            <div style="margin-bottom:11px;">
+              <label>Chế độ ưu tiên khi Check Rank Google VN</label>
+              <select id="stSerpProvider">
+                <option value="auto">⚡ Tự động (Ưu tiên Serper.dev → Hết lượt tự chuyển DataForSEO)</option>
+                <option value="serper">🚀 Chỉ dùng Serper.dev</option>
+                <option value="dataforseo">📊 Chỉ dùng DataForSEO</option>
+              </select>
+            </div>
+
+            <div style="padding:11px 12px;border:1px solid var(--border);border-radius:9px;margin-bottom:11px;background:var(--bg-panel);">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:9px;">
+                <div>
+                  <div style="font-weight:700;font-size:13px;color:var(--ok-text)">Serper.dev — Quỹ lượt đa tài khoản</div>
+                  <div style="font-size:11px;color:var(--text-muted);">Tự động xoay vòng sang tài khoản tiếp theo khi hết lượt</div>
+                </div>
+                <div style="display:inline-flex;align-items:center;gap:6px;">
+                  <button type="button" class="btn-sm btn-secondary" id="btnScanAllSerperExt" onclick="scanAllSerperAccountsUi()">🔄 Đồng bộ</button>
+                  <button type="button" class="btn-sm" onclick="openSerperManagerModal()">🗂 Quản lý API</button>
+                </div>
+              </div>
+              <div id="serperExternalStatsWrap"></div>
+            </div>
+
+            <div style="padding:11px 12px;border:1px solid var(--border);border-radius:9px;background:var(--bg-panel);">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                <div style="font-weight:700;font-size:13px;color:var(--pt-flt-text)">DataForSEO (Dự phòng Live SERP)</div>
+                <button type="button" class="btn-sm btn-secondary" id="btnTestDfs" onclick="testDataForSeoApi()">🔌 Kiểm tra &amp; Số dư</button>
+              </div>
+              <div class="form-grid-2" style="margin-bottom:8px;">
+                <div>
+                  <label>API login</label>
+                  <input id="stDfsLogin" autocomplete="off" spellcheck="false" data-lpignore="true" data-form-type="other" placeholder="VD: o599ne37mhy1lp9bvi3" oninput="clearDfsTestStatus()" />
+                </div>
+                <div>
+                  <label>API password</label>
+                  <div class="input-with-eye">
+                    <input id="stDfsPassword" type="text" class="secret-masked-input is-masked" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="API password" oninput="clearDfsTestStatus()" />
+                    <button type="button" class="eye-toggle-btn" onclick="togglePasswordEye('stDfsPassword', this)" title="Hiện / Ẩn mật khẩu">👁</button>
+                  </div>
+                </div>
+              </div>
+              <div>
+                <label style="font-size:11px;">Hoặc dán chuỗi Base64 (tự tách điền 2 ô trên)</label>
+                <input id="stDfsBase64" placeholder="VD: bzU5OW5lMzdtaHkxbHA5YnZpMz..." oninput="onPasteDataForSeoBase64(this.value)" style="font-size:12px;" />
+              </div>
+              <div id="dfsTestResultBox" class="api-test-result" style="display:none"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 4: GOOGLE GEMINI AI (MULTI-KEY POOL & AUTO ROTATION) -->
+        <div class="settings-tab-pane" id="stabPane-gemini">
+          <div class="settings-pane-card">
+            <div style="padding:11px 12px;border:1px solid var(--border);border-radius:9px;margin-bottom:11px;background:var(--bg-panel);">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:9px;">
+                <div>
+                  <div style="font-weight:700;font-size:13px;color:var(--brand-tag-text)">Google Gemini AI — Quỹ khóa đa tài khoản (Tự xoay vòng)</div>
+                  <div style="font-size:11px;color:var(--text-muted);">Tự động nhảy sang khóa kế tiếp khi chạm trần RPM/RPD • Tự làm mới lượt ngày lúc 14h–15h VN (00:00 PT)</div>
+                </div>
+                <div style="display:inline-flex;align-items:center;gap:6px;">
+                  <button type="button" class="btn-sm btn-secondary" id="btnScanAllGeminiExt" onclick="scanAllGeminiAccountsUi()">🔄 Kiểm tra tất cả</button>
+                  <button type="button" class="btn-sm" onclick="openGeminiManagerModal()">🗂 Quản lý API Key</button>
+                </div>
+              </div>
+              <div id="geminiExternalStatsWrap"></div>
+            </div>
+
+            <div style="padding:11px 12px;border:1px solid var(--border);border-radius:9px;background:var(--bg-panel);">
+              <div style="font-weight:700;font-size:12.5px;color:var(--text);margin-bottom:7px;">➕ Nạp nhanh thêm khóa Gemini mới (từ Gmail / Project khác)</div>
+              <div class="gemini-add-grid">
+                <div>
+                  <label>Gmail / Tên gợi nhớ</label>
+                  <input id="inpGeminiQuickLabel" autocomplete="off" data-lpignore="true" data-form-type="other" placeholder="VD: gmail-seo-2@gmail.com" oninput="clearGeminiTestStatus()" onkeydown="if(event.key==='Enter'){event.preventDefault();addGeminiAccountQuickUi();}" />
+                </div>
+                <div>
+                  <label>GEMINI_API_KEY (<code>aistudio.google.com/apikey</code>)</label>
+                  <div class="input-with-eye">
+                    <input id="stGeminiKey" type="text" class="secret-masked-input is-masked" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="Dán mã AIzaSy..." oninput="clearGeminiTestStatus()" onkeydown="if(event.key==='Enter'){event.preventDefault();addGeminiAccountQuickUi();}" />
+                    <button type="button" class="eye-toggle-btn" onclick="togglePasswordEye('stGeminiKey', this)" title="Hiện / Ẩn API Key">👁</button>
+                  </div>
+                </div>
+                <div style="align-self:end;">
+                  <button type="button" id="btnTestGemini" onclick="addGeminiAccountQuickUi()" style="height:36px;">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                    <span>Thêm &amp; Kiểm tra</span>
+                  </button>
+                </div>
+              </div>
+              <div id="geminiTestResultBox" class="api-test-result" style="display:none"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-modal-footer">
+        <button type="button" class="btn-secondary" onclick="closeModal('settingsModal')">Đóng</button>
+        <button type="button" onclick="saveApiSettings()">💾 Lưu Cài đặt</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Recent Search & Rank History Table (Zero Layout Shift Across Tabs) -->
+  <div id="historyModal" class="modal-backdrop" onclick="closeModalOnBackdrop(event, 'historyModal')">
+    <div class="modal-box history-modal-box">
+      <div class="modal-header history-modal-header">
+        <div class="history-modal-title-wrap">
+          <h3 id="historyModalTitle">🕒 Lịch sử Phân tích &amp; Tra cứu</h3>
+          <span class="history-modal-sub">(4 kho lưu độc lập • Tối đa 5.000 phiên/kho • Nén Brotli • Mở lại 0 tốn API)</span>
+        </div>
+        <button type="button" class="btn-sm btn-secondary" style="flex-shrink:0;" onclick="closeModal('historyModal')">✕ Đóng</button>
+      </div>
+
+      <div class="history-modal-toolbar">
+        <div class="tab-buttons history-tabs-strip" id="historyModalTabs">
+          <button type="button" class="tab-btn active" data-htab="keywords" onclick="setHistoryModalTab('keywords')">Phân tích Từ khóa</button>
+          <button type="button" class="tab-btn" data-htab="suggest_combo" onclick="setHistoryModalTab('suggest_combo')">Mở rộng Từ khóa</button>
+          <button type="button" class="tab-btn" data-htab="bulk_metrics" onclick="setHistoryModalTab('bulk_metrics')">Tra cứu Danh sách</button>
+          <button type="button" class="tab-btn" data-htab="ai_clustered" onclick="setHistoryModalTab('ai_clustered')">✦ Đã chạy Cụm AI</button>
+          <button type="button" class="tab-btn" data-htab="serp_list" onclick="setHistoryModalTab('serp_list')">Check Rank</button>
+          <button type="button" class="tab-btn" data-htab="all" onclick="setHistoryModalTab('all')">Tất cả</button>
+        </div>
+        <div class="history-search-row">
+          <input id="inpHistorySearch" autocomplete="off" data-form-type="other" placeholder="🔍 Lọc nhanh tên từ khóa, domain hoặc tên file CSV..." oninput="renderHistoryModalTable()" />
+          <span id="historyFilterCountHint" class="history-filter-hint"></span>
+        </div>
+      </div>
+
+      <div id="historyModalTableWrap" class="history-table-wrap"></div>
+
+      <div class="history-modal-footer">
+        <div>
+          <button type="button" class="btn-sm btn-danger" id="btnClearAllHistoryModal" onclick="clearRecentSearchHistory()">🗑 Xóa toàn bộ lịch sử</button>
+        </div>
+        <button type="button" class="btn-secondary" style="margin-left:auto;" onclick="closeModal('historyModal')">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Long-Term GSC / GA4 / Full-Funnel Snapshot Archive (Zero Layout Shift Across Tabs) -->
+  <div id="snapshotModal" class="modal-backdrop" onclick="closeModalOnBackdrop(event, 'snapshotModal')">
+    <div class="modal-box history-modal-box">
+      <div class="modal-header history-modal-header">
+        <div class="history-modal-title-wrap">
+          <h3 id="snapshotModalTitle">📌 Kho Lưu trữ Snapshot GSC &amp; GA4 Lâu dài</h3>
+          <span class="history-modal-sub">(Lưu vĩnh viễn vượt giới hạn 16 tháng của Google • Nén Brotli • Mở lại &amp; Đối chiếu kỳ 0ms)</span>
+        </div>
+        <button type="button" class="btn-sm btn-secondary" style="flex-shrink:0;" onclick="closeModal('snapshotModal')">✕ Đóng</button>
+      </div>
+
+      <div class="history-modal-toolbar">
+        <div class="tab-buttons history-tabs-strip" id="snapshotModalTabs">
+          <button type="button" class="tab-btn active" data-stab="all" onclick="setSnapshotModalTab('all')">Tất cả</button>
+          <button type="button" class="tab-btn" data-stab="gsc" onclick="setSnapshotModalTab('gsc')">Search Console (GSC)</button>
+          <button type="button" class="tab-btn" data-stab="ga4" onclick="setSnapshotModalTab('ga4')">Analytics 4 (GA4)</button>
+          <button type="button" class="tab-btn" data-stab="full_funnel" onclick="setSnapshotModalTab('full_funnel')">Toàn Phễu GSC × GA4</button>
+        </div>
+        <div class="history-search-row">
+          <input id="inpSnapshotSearch" autocomplete="off" data-form-type="other" placeholder="🔍 Lọc nhanh tên bản lưu, tháng/quý hoặc tên Website / Property..." oninput="renderSnapshotModalTable()" />
+          <span id="snapshotFilterCountHint" class="history-filter-hint"></span>
+        </div>
+      </div>
+
+      <div id="snapshotModalTableWrap" class="history-table-wrap"></div>
+
+      <div class="history-modal-footer">
+        <div style="font-size:12px;color:var(--text-muted);">
+          💡 Bấm <b>Mở lại</b> để xem nguyên bản kỳ cũ (0 tốn API) hoặc <b>⇄ Đối chiếu</b> để so sánh trực tiếp với kỳ đang mở.
+        </div>
+        <button type="button" class="btn-secondary" style="margin-left:auto;" onclick="closeModal('snapshotModal')">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Dedicated Serper.dev Multi-Account & API Key Manager -->
+  <div id="serperManagerModal" class="modal-backdrop" style="z-index:150" onclick="closeModalOnBackdrop(event, 'serperManagerModal')">
+    <div class="modal-box" style="max-width:860px">
+      <div class="modal-header">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <h3 style="margin:0;">🗂 Quản lý Tài khoản &amp; API Key Serper.dev</h3>
+          <span id="serperPoolSummaryPill" class="status-pop-badge off" style="font-size:11.5px;padding:3px 10px;">Tổng khả dụng: 0 lượt (0 tài khoản)</span>
+        </div>
+        <div style="display:inline-flex;align-items:center;gap:8px;">
+          <button type="button" class="btn-sm btn-secondary" id="btnScanAllSerper" onclick="scanAllSerperAccountsUi()" title="Quét đồng bộ lại số lượt còn lại của toàn bộ tài khoản trong bảng">🔄 Quét kiểm tra tất cả</button>
+          <button type="button" class="btn-sm btn-secondary" onclick="closeModal('serperManagerModal')">✕ Đóng</button>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <div style="font-size:12px;color:var(--text-muted);line-height:1.45;">
+          Thêm một hoặc nhiều tài khoản <code>serper.dev</code> (mỗi mail đăng ký mới được tặng <b>2.500 lượt miễn phí</b>). Khi tài khoản ưu tiên hết lượt, hệ thống <b>tự động xoay vòng chuyển sang tài khoản tiếp theo</b> mà không làm gián đoạn lượt Check Rank.
+        </div>
+
+        <div class="serper-add-grid" style="padding:11px 12px;background:var(--bg-input);border:1px solid var(--border);border-radius:9px;">
+          <div>
+            <label>Email / Tên gợi nhớ</label>
+            <input id="inpSerperEmail" autocomplete="off" data-lpignore="true" data-form-type="other" placeholder="VD: seo01@gmail.com" oninput="clearSerperTestStatus()" onkeydown="if(event.key==='Enter'){event.preventDefault();addSerperAccountUi();}" />
+          </div>
+          <div>
+            <label>API Key (từ serper.dev)</label>
+            <div class="input-with-eye">
+              <input id="stSerperKey" type="text" class="secret-masked-input is-masked" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="Dán API Key..." oninput="clearSerperTestStatus()" onkeydown="if(event.key==='Enter'){event.preventDefault();addSerperAccountUi();}" />
+              <button type="button" class="eye-toggle-btn" onclick="togglePasswordEye('stSerperKey', this)" title="Hiện / Ẩn API Key">👁</button>
+            </div>
+          </div>
+          <div>
+            <label title="Số lượt hiện còn trên tài khoản này (nếu Serper hỗ trợ /account sẽ tự đồng bộ lại chính xác)">Lượt hiện có</label>
+            <input id="inpSerperCredits" type="number" min="0" value="2500" />
+          </div>
+          <div style="align-self:end;">
+            <button type="button" id="btnAddSerperAcc" onclick="addSerperAccountUi()" style="height:36px;">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+              <span>Thêm &amp; Quét</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="serperTestResultBox" class="api-test-result" style="display:none;margin-top:0;"></div>
+        <div id="serperAccountsTableWrap"></div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:4px;">
+          <div style="font-size:11px;color:var(--text-muted);max-width:660px;">
+            💡 Hệ thống tự đọc số dư trực tiếp từ cổng <code>/account</code> của Serper.dev và tự động trừ lượt sau mỗi lệnh Check Rank (bấm <code>✎</code> cạnh số lượt nếu cần chỉnh tay).
+          </div>
+          <button type="button" class="btn-secondary" onclick="closeModal('serperManagerModal')">Hoàn tất &amp; Đóng</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Dedicated Google Gemini AI Multi-Key Pool Manager -->
+  <div id="geminiManagerModal" class="modal-backdrop" style="z-index:150" onclick="closeModalOnBackdrop(event, 'geminiManagerModal')">
+    <div class="modal-box" style="max-width:860px">
+      <div class="modal-header">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <h3 style="margin:0;">🗂 Quản lý Quỹ Khóa Google Gemini AI</h3>
+          <span id="geminiPoolSummaryPill" class="status-pop-badge off" style="font-size:11.5px;padding:3px 10px;">0 khóa sẵn sàng</span>
+        </div>
+        <div style="display:inline-flex;align-items:center;gap:8px;">
+          <button type="button" class="btn-sm btn-secondary" id="btnScanAllGemini" onclick="scanAllGeminiAccountsUi()" title="Kiểm tra tình trạng sống và số model Free khả dụng của toàn bộ khóa trong bảng">🔄 Kiểm tra tất cả</button>
+          <button type="button" class="btn-sm btn-secondary" onclick="closeModal('geminiManagerModal')">✕ Đóng</button>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <div style="font-size:12px;color:var(--text-muted);line-height:1.45;">
+          Nạp nhiều <code>GEMINI_API_KEY</code> từ các tài khoản Gmail / Google Cloud Project khác nhau. Khi khóa ưu tiên chạm trần tần suất phút (<code>RPM</code>) hoặc hết lượt ngày (<code>RPD</code>), hệ thống <b>tự động xoay vòng sang khóa tiếp theo trên cùng Model đang chọn</b> để không bao giờ đứt mạch phân tích &amp; trò chuyện.
+        </div>
+
+        <div class="gemini-add-grid" style="padding:11px 12px;background:var(--bg-input);border:1px solid var(--border);border-radius:9px;">
+          <div>
+            <label>Gmail / Tên gợi nhớ</label>
+            <input id="inpGeminiModalLabel" autocomplete="off" data-lpignore="true" data-form-type="other" placeholder="VD: gmail-seo-2@gmail.com" oninput="clearGeminiModalTestStatus()" onkeydown="if(event.key==='Enter'){event.preventDefault();addGeminiAccountModalUi();}" />
+          </div>
+          <div>
+            <label>GEMINI_API_KEY (từ aistudio.google.com/apikey)</label>
+            <div class="input-with-eye">
+              <input id="inpGeminiModalKey" type="text" class="secret-masked-input is-masked" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="Dán mã AIzaSy..." oninput="clearGeminiModalTestStatus()" onkeydown="if(event.key==='Enter'){event.preventDefault();addGeminiAccountModalUi();}" />
+              <button type="button" class="eye-toggle-btn" onclick="togglePasswordEye('inpGeminiModalKey', this)" title="Hiện / Ẩn API Key">👁</button>
+            </div>
+          </div>
+          <div style="align-self:end;">
+            <button type="button" id="btnAddGeminiAccModal" onclick="addGeminiAccountModalUi()" style="height:36px;">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+              <span>Thêm &amp; Kiểm tra</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="geminiModalResultBox" class="api-test-result" style="display:none;margin-top:0;"></div>
+        <div id="geminiAccountsTableWrap"></div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:4px;">
+          <div style="font-size:11px;color:var(--text-muted);max-width:660px;">
+            💡 Hạn mức miễn phí theo ngày (<code>RPD</code>) của Google AI Studio tự động reset về 0 vào lúc <b>14:00 – 15:00 chiều giờ Việt Nam</b> (<code>00:00 Pacific Time</code>); các khóa báo hết lượt hôm trước sẽ tự mở lại trạng thái <b>Sẵn sàng</b>.
+          </div>
+          <button type="button" class="btn-secondary" onclick="closeModal('geminiManagerModal')">Hoàn tất &amp; Đóng</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Reusable Themed Quick Edit / Input Dialog (Replaces ugly native Chrome window.prompt) -->
+  <div id="quickInputModal" class="modal-backdrop quick-input-backdrop" onclick="onQuickInputBackdropClick(event)">
+    <div class="modal-box quick-input-box" role="dialog" aria-modal="true" aria-labelledby="quickInputTitle">
+      <div class="quick-input-head">
+        <div class="quick-input-head-left">
+          <span class="quick-input-icon">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+          </span>
+          <div>
+            <h3 id="quickInputTitle" class="quick-input-title">Chỉnh sửa thông tin</h3>
+            <div id="quickInputSubtitle" class="quick-input-sub" style="display:none;"></div>
+          </div>
+        </div>
+        <button type="button" class="ai-chat-icon-btn" onclick="resolveQuickInputDialog(null)" title="Đóng (Esc)">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+
+      <div id="quickInputFieldsWrap" class="quick-input-fields"></div>
+
+      <div class="quick-input-foot">
+        <button type="button" class="btn-secondary" onclick="resolveQuickInputDialog(null)">Hủy</button>
+        <button type="button" id="btnQuickInputConfirm" onclick="confirmQuickInputDialog()">Lưu thay đổi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: GA4 Customize Columns -->
+  <div id="ga4ColumnModal" class="modal-backdrop" onclick="closeModalOnBackdrop(event, 'ga4ColumnModal')">
+    <div class="modal-box" style="max-width:650px;">
+      <div class="modal-header" style="margin-bottom:10px;">
+        <div>
+          <h3 style="margin:0;" id="ga4ColModalTitle">⚙ Tùy chỉnh Cột &amp; Chỉ số Hiển thị (GA4)</h3>
+          <div id="ga4ColModalSub" style="font-size:12px;color:var(--text-muted);margin-top:3px;">Tích chọn các chỉ số bạn muốn hiển thị trên bảng và khi xuất file Excel/CSV.</div>
+        </div>
+        <button type="button" class="btn-sm btn-secondary" onclick="closeModal('ga4ColumnModal')">✕ Đóng</button>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn-sm btn-secondary" onclick="applyGa4ColPreset('default')">↺ Mặc định chuẩn</button>
+          <button type="button" class="btn-sm btn-secondary" onclick="applyGa4ColPreset('all')">☑ Chọn tất cả</button>
+        </div>
+        <span id="ga4ColSelectedCounter" style="font-size:12px;font-weight:600;color:var(--primary);"></span>
+      </div>
+      <div id="ga4ColCheckGrid" class="ga4-col-check-grid"></div>
+      <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+        <button type="button" class="btn-secondary" onclick="closeModal('ga4ColumnModal')">Hủy</button>
+        <button type="button" onclick="saveGa4ColumnModalSelection()">💾 Lưu cấu hình cột</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: GA4 Create / Edit Custom View Stream -->
+  <div id="ga4CustomViewModal" class="modal-backdrop" onclick="closeModalOnBackdrop(event, 'ga4CustomViewModal')">
+    <div class="modal-box" style="max-width:680px;">
+      <div class="modal-header" style="margin-bottom:10px;">
+        <div>
+          <h3 style="margin:0;" id="ga4CustomViewModalTitle">➕ Tạo Luồng View Bổ sung (GA4)</h3>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:3px;">Tạo Tab hiển thị riêng với nguồn dữ liệu, bộ lọc tự động và danh sách cột chỉ số theo ý muốn.</div>
+        </div>
+        <button type="button" class="btn-sm btn-secondary" onclick="closeModal('ga4CustomViewModal')">✕ Đóng</button>
+      </div>
+
+      <input type="hidden" id="inpGa4CvId" value="" />
+      <div class="form-grid-2" style="gap:10px;margin-bottom:10px;">
+        <div>
+          <label>Tên luồng View hiển thị trên thanh Tab</label>
+          <input id="inpGa4CvName" placeholder="VD: Báo cáo KPI Tháng, Nguồn Referral, Theo dõi Ngày..." maxlength="40" onkeydown="if(event.key==='Enter'){event.preventDefault();saveGa4CustomViewUi();}" />
+        </div>
+        <div>
+          <label>Nguồn dữ liệu gốc (Dataset)</label>
+          <select id="selGa4CvDataset" onchange="onChangeGa4CustomViewDataset(this.value)">
+            <option value="kpi_summary">📋 Bảng Chỉ số KPI Tổng hợp (GA4 × GSC)</option>
+            <option value="monthly">📅 Chuỗi Dữ liệu Theo Từng Tháng (Monthly KPI)</option>
+            <option value="daily">📆 Chuỗi Dữ liệu Theo Từng Ngày (Daily GA4 × GSC)</option>
+            <option value="sources">🔗 Nguồn truy cập &amp; Website Referral (Source / Medium)</option>
+            <option value="pages">📄 Trang Đích (Landing Pages)</option>
+            <option value="all_pages">📑 Tất cả Trang &amp; Lượt xem (Pages &amp; Screens)</option>
+            <option value="channels">🌐 Nhóm Kênh Mặc định (Default Channel Group)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="form-grid-2" style="gap:10px;margin-bottom:12px;" id="ga4CvFilterRow">
+        <div>
+          <label>Bộ lọc chuyên biệt cài sẵn</label>
+          <select id="selGa4CvPresetFilter">
+            <option value="all">Tất cả dòng dữ liệu</option>
+          </select>
+        </div>
+        <div>
+          <label>Lọc chứa từ khóa / đường dẫn / tên miền (Tùy chọn)</label>
+          <input id="inpGa4CvKeywordFilter" placeholder="VD: /laptop, referral, tinhte.vn, google..." onkeydown="if(event.key==='Enter'){event.preventDefault();saveGa4CustomViewUi();}" />
+        </div>
+      </div>
+
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;">
+        <label style="margin:0;font-weight:700;color:var(--text);">Chọn các cột chỉ số hiển thị trong View này</label>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn-sm btn-secondary" onclick="toggleAllGa4CvCols(true)">Chọn hết</button>
+          <button type="button" class="btn-sm btn-secondary" onclick="toggleAllGa4CvCols(false)">Mặc định</button>
+        </div>
+      </div>
+      <div id="ga4CvColCheckGrid" class="ga4-col-check-grid"></div>
+
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+        <div>
+          <button type="button" id="btnDeleteGa4Cv" class="btn-sm btn-secondary" style="display:none;color:var(--err-text);border-color:rgba(239,68,68,0.35);" onclick="deleteCurrentGa4CustomView()">🗑 Xóa View này</button>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn-secondary" onclick="closeModal('ga4CustomViewModal')">Hủy</button>
+          <button type="button" onclick="saveGa4CustomViewUi()">💾 Lưu &amp; Mở View</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Bottom-Right Quick Gemini AI Assistant Widget -->
+  <div id="aiChatWidgetRoot" class="ai-chat-widget-root">
+    <!-- Launcher Corner Button -->
+    <button type="button" id="aiChatFab" class="ai-chat-fab" onclick="toggleAiChatPanel()" aria-label="Mở Trợ lý Chat Gemini AI">
+      <span class="ai-chat-fab-dot" id="aiChatFabDot"></span>
+      <svg class="ai-chat-fab-icon-sparkle" viewBox="0 0 24 24" width="24" height="24" fill="none" aria-hidden="true">
+        <path d="M12 2.5L14.35 8.65L20.5 11L14.35 13.35L12 19.5L9.65 13.35L3.5 11L9.65 8.65L12 2.5Z" fill="currentColor" opacity="0.96"/>
+        <path d="M19 15.5L19.9 17.9L22.3 18.8L19.9 19.7L19 22.1L18.1 19.7L15.7 18.8L18.1 17.9L19 15.5Z" fill="currentColor" opacity="0.8"/>
+      </svg>
+      <svg class="ai-chat-fab-icon-close" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="6 9 12 15 18 9"></polyline>
+      </svg>
+      <span class="ai-chat-fab-tooltip">Trợ lý Gemini AI</span>
+    </button>
+
+    <!-- Floating In-Screen Chat Box -->
+    <section id="aiChatPanel" class="ai-chat-panel" aria-label="Hộp Chat Gemini AI">
+      <header class="ai-chat-header">
+        <div class="ai-chat-head-left">
+          <div class="ai-chat-avatar">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true">
+              <path d="M12 2.5L14.35 8.65L20.5 11L14.35 13.35L12 19.5L9.65 13.35L3.5 11L9.65 8.65L12 2.5Z" fill="currentColor"/>
+              <path d="M19 15.5L19.9 17.9L22.3 18.8L19.9 19.7L19 22.1L18.1 19.7L15.7 18.8L18.1 17.9L19 15.5Z" fill="currentColor" opacity="0.75"/>
+            </svg>
+          </div>
+          <div style="min-width:0;">
+            <div class="ai-chat-title">Trợ lý Gemini AI</div>
+            <div class="ai-chat-subtitle">
+              <span id="aiChatHeadDot" class="ai-chat-online-dot"></span>
+              <span id="aiChatHeadStatus">Trực tuyến</span>
+            </div>
+          </div>
+        </div>
+        <div class="ai-chat-head-actions">
+          <button type="button" class="ai-chat-icon-btn" id="btnAiChatClearThread" style="display:none;" onclick="clearCurrentAiChatMessages()" title="Làm trống tin nhắn trong đoạn chat hiện tại">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path></svg>
+          </button>
+          <button type="button" class="ai-chat-icon-btn" id="btnAiChatHistory" onclick="toggleAiChatHistoryDrawer()" title="Lịch sử các đoạn chat đã lưu">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+          </button>
+          <button type="button" class="ai-chat-icon-btn" onclick="startNewAiChatThread()" title="Tạo đoạn chat mới (đoạn cũ vẫn được lưu trong lịch sử)">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+          </button>
+          <button type="button" class="ai-chat-icon-btn" id="btnAiChatExpand" onclick="toggleAiChatExpand()" title="Mở rộng / Thu gọn kích thước khung chat">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
+          </button>
+          <button type="button" class="ai-chat-icon-btn" onclick="toggleAiChatPanel(false)" title="Thu nhỏ xuống góc màn hình">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Slide-Down Saved Threads Drawer -->
+      <div id="aiChatHistoryDrawer" class="ai-chat-history-drawer" style="display:none;"></div>
+
+      <!-- Messages Stream / Welcome Screen -->
+      <div id="aiChatBody" class="ai-chat-body"></div>
+
+      <!-- Modern AI Composer Footer (Integrated Model Picker + Context Pill) -->
+      <footer class="ai-chat-footer">
+        <!-- Upward Model Selector Popover -->
+        <div id="aiChatModelPopover" class="ai-chat-model-popover" style="display:none;" role="listbox" aria-label="Chọn Model Gemini AI">
+          <div class="ai-model-pop-head">
+            <span>Chọn Model Gemini AI</span>
+            <button type="button" class="ai-model-refresh-btn" onclick="refreshAiChatModelsUi(event)" title="Cập nhật danh sách model mới nhất từ Google AI">
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+              <span>Làm mới</span>
+            </button>
+          </div>
+          <div id="aiChatModelList" class="ai-model-pop-list"></div>
+        </div>
+
+        <div class="ai-chat-composer-card">
+          <textarea id="inpAiChatPrompt" rows="1" spellcheck="false" placeholder="Nhắn hỏi Gemini AI..." oninput="autoResizeAiChatInput(this)" onkeydown="onAiChatInputKeydown(event)"></textarea>
+          <div class="ai-chat-composer-toolbar">
+            <div class="ai-chat-composer-tools">
+              <button type="button" class="ai-chat-model-pill" id="btnAiChatModelTrigger" onclick="toggleAiChatModelMenu(event)" title="Chọn Model Gemini AI để trò chuyện">
+                <svg class="ai-model-pill-spark" viewBox="0 0 24 24" width="13" height="13" fill="none" aria-hidden="true">
+                  <path d="M12 2.5L14.35 8.65L20.5 11L14.35 13.35L12 19.5L9.65 13.35L3.5 11L9.65 8.65L12 2.5Z" fill="currentColor"/>
+                </svg>
+                <span id="txtAiChatModelCurrent">Gemini 4 Hydrogen</span>
+                <svg class="ai-model-pill-chev" viewBox="0 0 24 24" width="11.5" height="11.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </button>
+
+              <button type="button" class="ai-chat-ctx-pill" id="btnAiChatCtxToggle" onclick="toggleAiChatAttachCtx()" title="Khi bật, Gemini sẽ đọc kèm bảng Từ khóa / Check Rank / GSC / GA4 đang mở trên màn hình để phân tích đúng số liệu của bạn">
+                <svg viewBox="0 0 24 24" width="12.5" height="12.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg>
+                <span id="txtAiChatCtxStatus">Đính kèm trang</span>
+              </button>
+            </div>
+
+            <button type="button" id="btnAiChatSend" class="ai-chat-send-btn" onclick="submitAiChatMessage()" title="Gửi tin nhắn (Enter • Xuống dòng: Shift+Enter)">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"></line><polyline points="5 12 12 5 19 12"></polyline></svg>
+            </button>
+          </div>
+        </div>
+      </footer>
+    </section>
+  </div>
+
+  <div id="toastArea" class="toast-area"></div>
+  <script src="/app.js?v=20261217r"></script>
+  <script src="/gsc-ga4.js?v=20261217r"></script>
+  <script src="/ai-chat.js?v=20261217r"></script>
+</body>
+</html>

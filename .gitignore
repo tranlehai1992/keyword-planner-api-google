@@ -1,0 +1,25 @@
+# Environment secrets & OAuth tokens (NEVER commit!)
+.env
+.env.*
+!.env.example
+.tokens.json
+client_secret_*.json
+
+# Local databases, caches, runtime configs & downloaded binaries
+data/
+bin/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.db
+
+# Compiled Windows launcher binary (rebuild anytime via scripts/build-launcher.bat)
+Keyword-Planner-Launcher.exe
+
+# Logs, OS artifacts & optional dependencies
+node_modules/
+.next/
+*.log
+.DS_Store
+Thumbs.db

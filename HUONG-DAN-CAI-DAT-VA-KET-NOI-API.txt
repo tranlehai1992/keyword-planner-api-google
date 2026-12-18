@@ -1,0 +1,337 @@
+================================================================================
+   HƯỚNG DẪN CÀI ĐẶT, ĐĂNG KÝ GOOGLE ADS API & SỬ DỤNG KEYWORD PLANNER SEO
+                 (Dành cho người mới hoàn toàn — Từ A đến Z)
+================================================================================
+
+Tài liệu này hướng dẫn từng bước chi tiết để một người mới hoàn toàn có thể:
+  1. Chuẩn bị môi trường máy tính Windows.
+  2. Tự bật Google Ads API chính chủ & nâng cấp lên gói Basic Access MIỄN PHÍ
+     (15.000 lượt gọi/ngày — mỗi lần tra hàng nghìn từ khóa chỉ tốn 1 lượt).
+  3. Lấy khóa kết nối OAuth 2.0 và ghép nối vào phần mềm Keyword Planner SEO.
+  4. Thao tác tra cứu, lọc từ khóa, xem xu hướng 12–48 tháng và xuất file Excel.
+
+
+--------------------------------------------------------------------------------
+PHẦN 1: CHUẨN BỊ TRƯỚC KHI BẮT ĐẦU (5 PHÚT)
+--------------------------------------------------------------------------------
+
+1. Cài đặt Node.js (nếu máy tính chưa có):
+   - Truy cập trang chủ: https://nodejs.org
+   - Tải và cài đặt bản mới nhất (khuyến nghị từ Node.js v22.5 trở lên, ví dụ
+     v24 hoặc v26, vì đã tích hợp sẵn cơ sở dữ liệu SQLite bên trong).
+   - Khi cài cứ bấm "Next" mặc định cho tới khi hoàn tất ("Finish").
+
+2. Chuẩn bị Tài khoản Google Ads:
+   - Bạn cần 1 tài khoản Gmail đã từng đăng nhập vào https://ads.google.com
+   - QUAN TRỌNG: Trong tài khoản Google Ads của bạn phải có ít nhất 1 tài khoản
+     quảng cáo con (Client Account) đang ở trạng thái HOẠT ĐỘNG (ENABLED).
+   - Không bắt buộc phải đang nạp tiền hay chạy chiến dịch trả phí, nhưng tài
+     khoản KHÔNG ĐƯỢC ở trạng thái "Đã hủy" ([CANCELED]).
+   - Nếu bạn chưa có hoặc tài khoản cũ đã bị hủy:
+     + Vào https://ads.google.com/aw/overview (hoặc vào tài khoản MCC Quản lý:
+       https://ads.google.com/nav/selectaccount).
+     + Bấm tạo 1 tài khoản Google Ads mới (chọn "Tạo tài khoản không có chiến
+       dịch / Skip campaign creation", chọn Quốc gia: Việt Nam, Tiền tệ: VND)
+       để tài khoản có trạng thái ENABLED.
+
+
+--------------------------------------------------------------------------------
+PHẦN 2: TẠO DỰ ÁN GOOGLE CLOUD & BẬT GOOGLE ADS API
+--------------------------------------------------------------------------------
+
+Bước 1: Truy cập Google Cloud Console
+   - Mở trình duyệt, đăng nhập đúng Gmail quản lý Google Ads và truy cập:
+     https://console.cloud.google.com/
+
+Bước 2: Tạo Project mới
+   - Nhìn lên góc trên bên trái (cạnh logo Google Cloud), bấm vào ô chọn dự án
+     -> bấm nút "NEW PROJECT" (Dự án mới).
+   - Đặt tên dự án (ví dụ: Keyword-Planner-SEO) -> bấm "CREATE" (Tạo).
+   - Chờ vài giây để thông báo tạo xong, sau đó bấm "SELECT PROJECT" để chuyển
+     vào đúng dự án vừa tạo.
+
+Bước 3: Bật (Enable) Google Ads API
+   - Trên thanh tìm kiếm ở giữa đầu trang Google Cloud, gõ: Google Ads API
+   - Chọn kết quả "Google Ads API" trong mục Marketplace / APIs & Services
+     (hoặc mở trực tiếp link:
+     https://console.cloud.google.com/apis/library/googleads.googleapis.com)
+   - Bấm nút màu xanh "ENABLE" (Bật) và chờ trang tải xong.
+
+
+--------------------------------------------------------------------------------
+PHẦN 3: CẤU HÌNH THƯƠNG HIỆU OAUTH (BƯỚC BẮT BUỘC ĐỂ KHÔNG BỊ TỪ CHỐI BASIC)
+--------------------------------------------------------------------------------
+LƯU Ý RẤT QUAN TRỌNG: Nếu bạn bỏ qua bước này mà bấm xin nâng cấp Basic Access
+ngay, hệ thống tự động của Google sẽ báo lỗi từ chối vì chưa cấu hình Branding!
+
+Bước 1: Mở trang cấu hình Google Auth Platform (OAuth Consent Screen)
+   - Truy cập: https://console.cloud.google.com/auth/overview
+   - Nếu thấy nút "GET STARTED" (Bắt đầu), hãy bấm vào đó:
+     + App Information (Thông tin ứng dụng):
+       * App name: Đặt tên bất kỳ (ví dụ: Keyword Planner Internal Tool).
+       * User support email: Chọn địa chỉ Gmail của bạn.
+     + Audience (Đối tượng):
+       * Chọn "External" (Bên ngoài) -> bấm Next.
+     + Contact Information (Thông tin liên hệ):
+       * Nhập địa chỉ Gmail của bạn -> bấm Next.
+     + Tích đồng ý điều khoản (I agree...) -> bấm "CREATE" (Tạo).
+
+Bước 2: Cập nhật đầy đủ mục Branding (Thương hiệu) & Xác minh Tên miền (nếu có)
+   - Ở menu cột trái của Google Auth Platform, bấm vào mục "Branding"
+     (hoặc mở: https://console.cloud.google.com/auth/branding).
+   - Kiểm tra điền đủ Tên ứng dụng, Email hỗ trợ, Email nhà phát triển ở cuối
+     trang -> bấm "SAVE" (Lưu).
+   - LƯU Ý KHI ĐIỀN TÊN MIỀN TRANG CHỦ (Home page URL):
+     + Nếu bạn có điền địa chỉ website vào ô Home page URL, Google Cloud sẽ yêu
+       cầu email tạo Google Cloud Project phải là CHỦ SỞ HỮU (OWNER) của website
+       đó trên Google Search Console (https://search.google.com/search-console).
+     + Lưu ý: Quyền "Người dùng đầy đủ (Full)" hoặc "Bị hạn chế (Restricted)"
+       trong Search Console sẽ KHÔNG ĐƯỢC chấp nhận (Google sẽ báo lỗi "The
+       website of your home page URL is not registered to you").
+     + Mẹo xử lý cực nhanh nếu website đã được xác minh sẵn ở một Gmail khác:
+       Google Search Console cho phép NHIỀU EMAIL CÙNG LÀ CHỦ SỞ HỮU (OWNER)
+       song song mà không làm mất quyền của mail gốc. Bạn chỉ cần đăng nhập
+       Search Console bằng mail gốc -> Cài đặt -> Người dùng và quyền -> thêm
+       (hoặc bấm dấu 3 chấm "Quản lý chủ sở hữu tài sản / Manage property owners"
+       -> "Thêm chủ sở hữu") cho email Google Cloud lên quyền "Chủ sở hữu
+       (Owner)" là xác thực được ngay mà không cần đụng lại vào DNS hay code web!
+
+Bước 3: Chuyển trạng thái sang "Publish App" (Xuất bản chính thức)
+   - Ở menu cột trái, bấm vào mục "Audience" (Đối tượng):
+     https://console.cloud.google.com/auth/audience
+   - Tại mục "Publishing status" (Trạng thái xuất bản), nếu đang ghi là
+     "Testing", hãy bấm nút "PUBLISH APP" -> bấm "Confirm" (Xác nhận).
+   - Tác dụng kép của bước này:
+     1) Giúp hồ sơ dự án hợp lệ để được duyệt nâng cấp Basic Access ngay lập tức.
+     2) Giúp phiên đăng nhập trong phần mềm sống lâu dài, không bị hết hạn phải
+        đăng nhập lại sau mỗi 7 ngày như chế độ Testing.
+
+
+--------------------------------------------------------------------------------
+PHẦN 4: TẠO KHÓA ĐĂNG NHẬP OAUTH 2.0 (CLIENT ID & CLIENT SECRET)
+--------------------------------------------------------------------------------
+
+Bước 1: Mở mục Clients
+   - Ở menu cột trái của Google Auth Platform, bấm vào "Clients"
+     (hoặc vào: https://console.cloud.google.com/auth/clients).
+   - Bấm nút "+ CREATE CLIENT" (hoặc "+ CREATE CREDENTIALS" -> "OAuth client ID").
+
+Bước 2: Điền thông số chuẩn cho phần mềm
+   - Application type (Loại ứng dụng): Chọn "Web application" (Ứng dụng Web).
+   - Name (Tên): Gõ "Keyword Planner Local Web".
+   - Kéo xuống mục "Authorized redirect URIs" (URI chuyển hướng được phép):
+     + Bấm nút "+ ADD URI".
+     + Dán CHÍNH XÁC từng ký tự đường dẫn sau vào ô:
+       http://localhost:3000/api/auth/google/callback
+     (Lưu ý: Không có dấu gạch chéo "/" thừa ở cuối).
+   - Bấm nút "CREATE" (Tạo).
+
+Bước 3: Lưu lại 2 mã khóa
+   - Một bảng thông báo hiện ra chứa 2 dòng mã:
+     1) Client ID (có đuôi dạng ...apps.googleusercontent.com)
+     2) Client Secret (dạng GOCSPX-...)
+   - Hãy copy hoặc tải file JSON về cất giữ để lát nữa dán vào phần mềm ở Phần 6.
+
+
+--------------------------------------------------------------------------------
+PHẦN 5: NÂNG CẤP GOOGLE ADS API LÊN GÓI "BASIC ACCESS" (MIỄN PHÍ 15.000 LƯỢT/NGÀY)
+--------------------------------------------------------------------------------
+Giải thích ngắn: Mặc định dự án mới chỉ ở mức "Test", chưa được phép tra cứu
+Volume từ khóa thật từ Keyword Planner. Bạn cần nâng lên mức "Basic" (miễn phí).
+
+Bước 1: Mở trang quản lý cấp độ truy cập của Google Ads API
+   - Truy cập vào trang chi tiết của Google Ads API trên Google Cloud Console:
+     https://console.cloud.google.com/apis/api/googleads.googleapis.com/overview
+   - Tìm tab hoặc mục quản lý quyền truy cập Google Ads API (Google Ads API
+     Access / Quota / Configuration trên thanh điều hướng của Google Ads API).
+   - Bạn sẽ thấy cấp độ hiện tại đang là "Test" và có nút nâng cấp lên "Basic".
+
+Bước 2: Gửi yêu cầu nâng cấp lên "Basic"
+   - Bấm vào tùy chọn nâng cấp lên "Basic" (Basic Access - 15,000 operations/day).
+   - Điền thông tin ngắn gọn nếu biểu mẫu yêu cầu:
+     + Công cụ phục vụ nội bộ (Internal SEO & Keyword Research Tool).
+     + Email liên hệ và thông tin doanh nghiệp/cá nhân của bạn.
+   - Bấm Gửi / Xác nhận.
+   - Khi trạng thái trên màn hình chuyển thành "Basic" (đang hoạt động): Xin
+     chúc mừng! Bạn đã có hạn mức 15.000 lượt gọi/ngày hoàn toàn miễn phí.
+   - (Ghi chú: Bạn sẽ thấy có thêm bước nâng lên "Standard", nhưng KHÔNG CẦN
+     đăng ký Standard vì Basic đã cho 15.000 lượt/ngày — mỗi lần tra cứu 350 hay
+     10.000 từ khóa phần mềm cũng chỉ tốn đúng 1 lượt gọi!).
+
+
+--------------------------------------------------------------------------------
+PHẦN 6: KHỞI ĐỘNG PHẦN MỀM & KẾT NỐI TÀI KHOẢN TRÊN GIAO DIỆN WEB
+--------------------------------------------------------------------------------
+
+Bước 1: Mở ứng dụng bằng 1 cú nhấp đúp chuột
+   - Mở thư mục chứa phần mềm (ví dụ: d:\App\keyword-planer).
+   - Bấm đúp chuột vào file Mini App:
+       Keyword-Planner-Launcher.exe
+     (Mẹo: Bạn nên bấm đúp file "Tao-Shortcut-Ra-Desktop.bat" 1 lần để tạo biểu
+     tượng "KP" đẹp mắt ngoài màn hình Desktop. Hộp điều khiển Mini App cho phép
+     Bật / Tắt an toàn / Khởi động lại 1 chạm và thu gọn xuống khay đồng hồ gần
+     góc phải dưới màn hình mà không hiện cửa sổ đen CMD).
+   - Sau 1–2 giây, trình duyệt sẽ tự động mở trang: http://localhost:3000
+
+Bước 2: Nhập Client ID & Client Secret vào phần mềm
+   - Trên giao diện Web của ứng dụng, bấm nút "⚙️ Cài đặt API" ở góc trên bên
+     phải (hoặc ở cuối cột bên trái).
+   - Tại khung số 1 (Google Ads API v26):
+     + Ô "OAuth Client ID": Dán mã Client ID lấy ở Phần 4.
+     + Ô "OAuth Client Secret": Dán mã Client Secret lấy ở Phần 4.
+   - Kéo xuống cuối bảng bấm nút "💾 Lưu Cấu hình API".
+
+Bước 3: Đăng nhập Google & Cấp quyền
+   - Mở lại "⚙️ Cài đặt API", bấm nút màu xanh:
+       "🔑 Bước 2: Đăng nhập Google & Cấp quyền Ads API"
+   - Chọn đúng tài khoản Gmail quản lý Google Ads của bạn.
+   - XỬ LÝ 2 MÀN HÌNH THƯỜNG GẶP CỦA GOOGLE:
+     1) Nếu Google hiện cảnh báo "Google hasn't verified this app" (Ứng dụng
+        chưa được Google xác minh — điều hoàn toàn bình thường với app nội bộ
+        của riêng bạn):
+        -> Bấm vào chữ "Advanced" (Nâng cao) ở góc dưới bên trái.
+        -> Bấm tiếp vào dòng "Go to ... (unsafe)" (Đi tới localhost).
+        -> Tích chọn cấp quyền Google Ads / bấm "Continue" (Tiếp tục).
+     2) Nếu sau khi nhập mật khẩu, Google dẫn bạn tới trang gợi ý "Tạo khóa truy
+        cập (Passkey) / Đơn giản hóa việc đăng nhập":
+        -> Chỉ cần bấm nút "Để sau" / "Bỏ qua" (Not now / Skip) để đi tiếp tới
+           bước cấp quyền cho ứng dụng.
+   - Sau khi bấm "Continue / Allow", trình duyệt sẽ tự quay về phần mềm kèm thông
+     báo xanh: "Đã kết nối OAuth Google Ads thành công!".
+
+Bước 4: Chọn Tài khoản Quảng cáo để tra cứu
+   - Bấm mở lại "⚙️ Cài đặt API".
+   - Tại mục Bước 3, bấm nút: "🔄 Tải danh sách tài khoản tự động".
+   - Mở danh sách xổ xuống "-- Chọn 1 tài khoản con (Client Account) --":
+     + HÃY CHỌN 1 tài khoản con có nhãn "[ENABLED]" ở đầu dòng.
+     + KHÔNG CHỌN dòng "[MCC Quản lý]" (dòng này đã được làm mờ tự động) và
+       KHÔNG CHỌN tài khoản có chữ "[CANCELED]" (đã bị hủy).
+   - Sau khi chọn, 2 ô "Customer ID" và "Login Customer ID (MCC)" sẽ tự động
+     được điền chính xác 10 chữ số.
+   - Bấm nút "💾 Lưu Cấu hình API".
+   - Nhìn xuống góc dưới cột bên trái: Đèn "Google Ads API" chuyển sang màu xanh
+     lá "Sẵn sàng (v26)" là bạn đã kết nối thành công 100%!
+
+
+--------------------------------------------------------------------------------
+PHẦN 7: (TÙY CHỌN) KẾT NỐI CHECK RANK (SERPER.DEV / DATAFORSEO) & GEMINI AI
+--------------------------------------------------------------------------------
+Các kết nối này KHÔNG BẮT BUỘC (không có vẫn tra cứu Volume 48 tháng bình thường):
+
+1. Serper.dev API — KHUYÊN DÙNG ĐỂ CHECK RANK TỪ KHÓA (Tặng 2.500 lượt miễn phí,
+   tốc độ siêu nhanh ~1 giây/từ, không cần thẻ tín dụng):
+   - Truy cập https://serper.dev/ -> Đăng ký bằng tài khoản Google -> vào mục
+     "API Key" copy mã khóa.
+   - Mở "⚙️ Cài đặt API" trên phần mềm -> dán vào mục "2A. Serper.dev API" ->
+     bấm nút "🔌 Kiểm tra Serper.dev" (hệ thống tự xác thực và tự lưu luôn!).
+
+2. DataForSEO SERP API — Bổ sung / Dự phòng song song cho Serper.dev (~0.0006 USD/từ):
+   - Đăng ký tại https://app.dataforseo.com/ -> vào mục API Access -> API credentials.
+   - Dán API login + API password (hoặc dán thẳng dòng Base64 format để phần mềm
+     tự tách 2 ô) vào mục "2B. DataForSEO API" -> bấm "🔌 Kiểm tra kết nối & Số dư".
+   - Khi bật cả Serper.dev và DataForSEO ở chế độ "Tự động thông minh", phần mềm
+     sẽ ưu tiên dùng Serper.dev trước và tự động chuyển sang DataForSEO nếu hết lượt.
+
+3. Google Gemini API (Miễn phí qua Google AI Studio — tự động nhận diện model mới
+   nhất như gemini-3.8-flash để gom cụm chủ đề & gợi ý đường dẫn URL chuẩn SEO):
+   - Vào https://aistudio.google.com/apikey -> bấm "Create API Key".
+   - Copy mã AIza... dán vào mục số 3 trong "⚙️ Cài đặt API" -> bấm "🔌 Kiểm tra
+     kết nối Gemini".
+
+4. Gắn Tên miền riêng / Subdomain Cloudflare (Tùy chọn — có sẵn HTTPS miễn phí,
+   không cần mở Port modem, dùng được từ Laptop/Điện thoại ở mọi nơi):
+   - Bước A (Trên Cloudflare): Đăng nhập https://one.dash.cloudflare.com/
+     + Vào mục "Networks" -> "Tunnels" -> bấm "Create a tunnel" -> chọn "Cloudflared".
+     + Đặt tên bất kỳ (ví dụ: keyword-planner) -> Save tunnel.
+     + Ở màn hình kế tiếp, copy đoạn lệnh chứa mã Token dài (bắt đầu bằng chữ eyJ...).
+     + Bấm Next sang bước "Public Hostname":
+       * Subdomain: gõ tên sub muốn dùng (ví dụ: kw hoặc seo).
+       * Domain: chọn tên miền có sẵn trên Cloudflare của bạn.
+       * Service: chọn Type là "HTTP" và URL điền là "localhost:3000" -> Save hostname.
+   - Bước B (Trên phần mềm Keyword Planner SEO):
+     + Mở ứng dụng trên máy chủ (http://localhost:3000) -> bấm "⚙️ Cài đặt API" ->
+       kéo xuống mục "4. Tên miền riêng Cloudflare Tunnel & Bảo mật Từ xa".
+     + Nếu thấy nút "⬇ Tự tải cloudflared.exe", bấm 1 lần để phần mềm tự tải trình
+       kết nối chính chủ của Cloudflare về máy.
+     + Điền địa chỉ Subdomain (VD: https://kw.tenmien.com), đặt Mật khẩu bảo vệ từ xa
+       và dán mã Tunnel Token vừa copy -> bấm "💾 Lưu toàn bộ Cài đặt".
+     + Xong! Ngồi trên máy chủ localhost bạn vẫn vào thẳng không cần gõ mật khẩu; còn
+       khi mở qua https://kw.tenmien.com sẽ có màn hình đăng nhập mật khẩu (lưu 30 ngày)
+       và tự động ẩn nút Tắt máy chủ để không bấm tắt nhầm từ xa.
+
+
+--------------------------------------------------------------------------------
+PHẦN 8: HƯỚNG DẪN SỬ DỤNG NHANH CHO NGƯỜI MỚI
+--------------------------------------------------------------------------------
+
+1. Tra cứu từ khóa mới:
+   - Chọn mốc thời gian ở góc phải khung tra cứu: "Lịch sử: 12 / 24 / 36 / 48 tháng".
+   - Nhập từ khóa sản phẩm/ngành hàng (ví dụ: laptop gaming) vào ô Từ khóa hạt
+     giống -> Nhấn phím ENTER (hoặc bấm nút "🚀 Khám phá & Lấy Volume").
+   - Mặc định mỗi lần nhấn tìm sẽ hiển thị danh sách sạch cho từ khóa vừa tìm,
+     và từ khóa gốc bạn gõ sẽ được ghim ngay ở dòng số #1 kèm nhãn "TỪ KHÓA GỐC".
+   - Nếu muốn tìm nhiều đợt liên tiếp và GỘP CHUNG vào 1 bảng lớn: Hãy tích vào
+     ô "➕ Cộng dồn" trước khi bấm tìm đợt tiếp theo.
+
+2. Hiểu rõ nhãn "GỐC API" và "TỰ SUY":
+   - Các cột có nhãn xanh "GỐC": Là số liệu nguyên bản 100% từ Google Ads API
+     (Volume trung bình, Chuỗi lịch sử từng tháng, Cạnh tranh Ads, Giá thầu CPC).
+   - Các cột/thẻ có nhãn cam nét đứt "TỰ SUY": Là gợi ý phân loại tự động từ mặt
+     chữ từ khóa (Loại trang SEO, Ý định tìm kiếm, Tên hãng, Cụm chủ đề).
+   - Nếu bạn chỉ muốn xem bảng số liệu thuần của Google Ads: Bỏ tích ô "Hiện chỉ
+     số Tự suy" ở cột bên trái.
+
+3. Thao tác nhanh trên bảng & biểu đồ:
+   - Trên biểu đồ xu hướng: Bấm vào nút tên từ khóa màu cam để gõ tìm & đổi từ
+     khóa đối chiếu với tổng nhóm; rê chuột lên từng cột tháng để xem tỷ trọng %.
+   - Trên từng dòng từ khóa: Rê chuột vào dòng sẽ hiện nút Copy nhanh tên từ khóa;
+     bấm trực tiếp vào tên từ khóa để mở biểu đồ chi tiết từng tháng của riêng từ đó.
+   - Tích chọn nhiều từ khóa ở cột đầu tiên: Thanh công cụ nổi ở cạnh dưới màn
+     hình sẽ hiện ra để bạn Copy danh sách, Gán loại trang, Quét SERP hoặc Xóa.
+   - Bấm nút "📥 Xuất CSV" ở góc trên bên phải để tải file mở trực tiếp bằng
+     Microsoft Excel (đã chuẩn hóa tiếng Việt có dấu + kèm đầy đủ từng cột tháng).
+
+4. Tắt hoặc Khởi động lại ứng dụng khi dùng xong:
+   - Cách 1: Trên Mini App (hoặc chuột phải vào biểu tượng KP dưới khay đồng hồ),
+     bấm "⏹ Tắt An Toàn" (nếu vẫn giữ hộp điều khiển) hoặc "⏻ Tắt Server & Thoát hẳn".
+   - Cách 2: Bấm nút đỏ "⏻ Tắt" ở góc trên bên phải giao diện Web -> Xác nhận OK.
+
+
+--------------------------------------------------------------------------------
+PHẦN 9: CÂU HỎI THƯỜNG GẶP & LƯU Ý KHI ĐỔI MÁY TÍNH
+--------------------------------------------------------------------------------
+
+Hỏi 1: Làm sao mang phần mềm sang máy tính khác mà không phải cài đặt lại?
+Đáp  : Máy mới chỉ cần cài Node.js, sau đó bạn copy nguyên cả thư mục phần mềm
+       sang máy mới rồi bấm đúp "Keyword-Planner-Launcher.exe" (hoặc chạy
+       "Tao-Shortcut-Ra-Desktop.bat") là dùng tiếp được ngay (toàn bộ khóa kết nối
+       nằm trong 2 file ẩn ".env", ".tokens.json" và dữ liệu dự án nằm trong thư
+       mục "data/").
+       *LƯU Ý BẢO MẬT*: Nếu máy cũ là máy công cộng hoặc máy dùng chung, sau khi
+       copy sang máy cá nhân xong, hãy XÓA 2 file ".env" và ".tokens.json" trên
+       máy cũ để bảo vệ tài khoản của bạn.
+
+Hỏi 2: Khi đăng nhập Google trên máy bàn không có Bluetooth, Google đòi quét mã
+       Passkey hoặc bấm xác nhận trên điện thoại không tiện thì làm sao?
+Đáp  : Trên điện thoại/máy cá nhân của bạn, hãy vào https://myaccount.google.com/security
+       -> mục "Xác minh 2 bước (2-Step Verification)" -> bật thêm ứng dụng
+       "Google Authenticator" hoặc tải sẵn "Mã dự phòng (Backup codes)". Khi đó
+       trên bất kỳ máy tính mới nào bạn cũng chỉ cần chọn "Thử cách khác" và gõ
+       mã 6 số là đăng nhập được ngay.
+
+Hỏi 3: Tôi báo lỗi "CUSTOMER_NOT_ENABLED" khi tra cứu từ khóa?
+Đáp  : Do tài khoản Google Ads bạn chọn ở Bước 4 (Phần 6) là tài khoản đã bị hủy
+       ([CANCELED]) hoặc chưa hoàn tất thiết lập ban đầu. Hãy mở "⚙️ Cài đặt API"
+       -> "🔄 Tải danh sách tài khoản tự động" và chọn 1 tài khoản con đang có
+       trạng thái "[ENABLED]" rồi bấm Lưu.
+
+Hỏi 4: Google báo lỗi "The website of your home page URL is not registered to
+       you" ở phần Branding verification issues?
+Đáp  : Do email đang tạo dự án Google Cloud chưa có quyền "Chủ sở hữu (Owner)"
+       trên Google Search Console của tên miền đó (chỉ có quyền "Người dùng đầy
+       đủ / Full" cũng không được tính). Hãy vào Google Search Console bằng tài
+       khoản Chủ sở hữu gốc -> Cài đặt -> Người dùng và quyền -> cấp thêm quyền
+       "Chủ sở hữu (Owner)" song song cho email Google Cloud (hoặc xác minh trực
+       tiếp tên miền qua bản ghi TXT DNS), sau đó bấm gửi xác minh lại.
+
+================================================================================
