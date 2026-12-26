@@ -34,7 +34,8 @@
   const gscState = {
     selectedSiteCombo: window.localStorage?.getItem('kp_gsc_site') || '',
     report: null,
-    subView: 'queries', // 'queries' | 'pages' | 'cannibal'
+    subView: 'queries', // 'queries' | 'pages' | 'url_list' | 'cannibal'
+    lastOverviewSubView: 'queries',
     lens: 'all', // 'all' | 'quickWins' | 'lowCtr' | 'cannibalized' | 'declining' | 'growing' | 'volumeGap'
     pageUrlFilter: '',
     searchQuery: '',
@@ -180,7 +181,14 @@
     linkedGscCombo: window.localStorage?.getItem('kp_ga4_linked_gsc') || '',
     daysPreset: window.localStorage?.getItem('kp_ga4_days_preset') || '28',
     report: null,
-    subView: window.localStorage?.getItem('kp_ga4_subview') || 'kpi_summary',
+    subView:
+      window.localStorage?.getItem('kp_ga4_subview') && window.localStorage.getItem('kp_ga4_subview') !== 'url_list'
+        ? window.localStorage.getItem('kp_ga4_subview')
+        : 'kpi_summary',
+    lastOverviewSubView:
+      window.localStorage?.getItem('kp_ga4_subview') && window.localStorage.getItem('kp_ga4_subview') !== 'url_list'
+        ? window.localStorage.getItem('kp_ga4_subview')
+        : 'kpi_summary',
     sourceFilter: 'all', // 'all' | 'referral' | 'organic' | 'google_organic' | 'direct'
     lens: 'all', // 'all' | 'converting' | 'lowEngagement' | 'decay' | 'growing'
     searchQuery: '',
@@ -217,7 +225,8 @@
     funnel: {
       report: null,
       gscSiteCombo: window.localStorage?.getItem('kp_ga4_linked_gsc') || '',
-      lens: 'all', // 'all' | 'site_search' | 'money_wins' | 'traffic_leaks' | 'tracking_gaps'
+      lens: 'all', // 'all' | 'url_list' | 'site_search' | 'money_wins' | 'traffic_leaks' | 'tracking_gaps'
+      lastOverviewLens: 'all',
       quickSearch: '',
       sortBy: 'gscClicks',
       sortDir: 'desc',
@@ -264,6 +273,53 @@
       gsc: null,
       ga4: null,
       full_funnel: null,
+    },
+  };
+
+  // Dedicated Bulk URL List Lookup state across GSC, GA4, and Full-Funnel GSC x GA4
+  const urlLookupState = {
+    lastSharedText: '',
+    gsc: {
+      rawText: '',
+      lastExecutedText: '',
+      isDraftingNew: false,
+      result: null,
+      statusFilter: 'all', // 'all' | 'has_data' | 'zero'
+      sortBy: 'index',
+      sortDir: 'asc',
+      page: 1,
+      collapsed: false,
+      loading: false,
+      filteredRows: [],
+    },
+    ga4: {
+      rawText: '',
+      lastExecutedText: '',
+      isDraftingNew: false,
+      result: null,
+      urlMode: 'landing_page', // 'landing_page' | 'page_path'
+      statusFilter: 'all',
+      sortBy: 'index',
+      sortDir: 'asc',
+      page: 1,
+      collapsed: false,
+      loading: false,
+      filteredRows: [],
+    },
+    full_funnel: {
+      rawText: '',
+      lastExecutedText: '',
+      isDraftingNew: false,
+      result: null,
+      urlMode: 'landing_page', // 'landing_page' | 'page_path'
+      channelScope: 'organic', // 'organic' | 'all'
+      statusFilter: 'all',
+      sortBy: 'index',
+      sortDir: 'asc',
+      page: 1,
+      collapsed: false,
+      loading: false,
+      filteredRows: [],
     },
   };
 
@@ -680,6 +736,15 @@
     cntEl.style.display = n > 0 ? 'inline-flex' : 'none';
   }
 
+  function formatAnalyticsAccOwnerLabel(acc, isAdmin) {
+    if (isAdmin) {
+      return acc.isTeamOwned
+        ? `Team: @${acc.ownerUsername || 'user'} • ${acc.email}`
+        : acc.email || 'Admin';
+    }
+    return acc.isOwnAccount ? `Của tôi • ${acc.email}` : 'Admin cấp';
+  }
+
   function syncAnalyticsSidebarAccountBox() {
     const box = document.getElementById('sidebarAnalyticsAccountBox');
     if (!box) return;
@@ -691,20 +756,31 @@
       return;
     }
 
+    const isAdmin = !state.auth || Boolean(state.auth.isAdmin);
+    const gscInfo = state.providers?.gsc || {};
+    const ga4Info = state.providers?.ga4 || {};
+    const canSelfGsc = isAdmin || Boolean(gscInfo.canSelfConnect);
+    const canSelfGa4 = isAdmin || Boolean(ga4Info.canSelfConnect);
+
     if (isFunnel) {
-      const gscAccs = state.providers?.gsc?.accounts || [];
-      const ga4Accs = state.providers?.ga4?.accounts || [];
+      if (!isAdmin && !canSelfGsc && !canSelfGa4) {
+        box.style.display = 'none';
+        return;
+      }
+      const gscAccs = (gscInfo.accounts || []).filter((a) => isAdmin || a.isOwnAccount);
+      const ga4Accs = (ga4Info.accounts || []).filter((a) => isAdmin || a.isOwnAccount);
       const buildMiniRows = (accs, svc, unit, icon) =>
         accs.length === 0
-          ? `<div style="font-size:11px;color:var(--text-muted);padding:5px 6px;">${icon} Chưa nối Gmail ${svc.toUpperCase()}</div>`
+          ? `<div style="font-size:11px;color:var(--text-muted);padding:5px 6px;">${icon} ${isAdmin ? `Chưa nối Gmail ${svc.toUpperCase()}` : `Chưa tự nối Gmail ${svc.toUpperCase()} riêng`}</div>`
           : accs
               .map((a) => {
                 const cnt = a.resources?.length || 0;
-                return `<div class="oauth-acc-row" title="${esc(a.email)} (${cnt} ${unit})">
+                const ownerTag = isAdmin && a.isTeamOwned ? ` [@${a.ownerUsername || 'team'}]` : '';
+                return `<div class="oauth-acc-row" title="${esc(a.email)}${esc(ownerTag)} (${cnt} ${unit})">
                   <div style="min-width:0;flex:1;">
-                    <div class="oauth-acc-email">${icon} ${esc(a.email)}</div>
+                    <div class="oauth-acc-email">${icon} ${esc(a.email)}${ownerTag ? ` <span style="color:var(--primary);font-size:10px;">${esc(ownerTag)}</span>` : ''}</div>
                     <div style="font-size:10px;color:${a.lastError ? 'var(--err-text)' : 'var(--text-muted)'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                      ${a.lastError ? '⚠️ Cần bật API trên Cloud' : `${svc.toUpperCase()} • ${cnt} ${unit}`}
+                      ${a.lastError ? '⚠️ Cần kiểm tra quyền' : `${svc.toUpperCase()} • ${cnt} ${unit}`}
                     </div>
                   </div>
                   <button type="button" class="mini-icon-btn" style="color:var(--err-text);height:22px;padding:0 6px;" onclick="disconnectAnalyticsAccountUi('${svc}', '${esc(a.id)}', '${esc(a.email).replace(/'/g, "\\'")}')" title="Ngắt kết nối Gmail này">×</button>
@@ -717,41 +793,54 @@
         <div class="projects-box-header">
           <div class="projects-box-title">
             <span>🔗</span>
-            <span>Gmail GSC + GA4</span>
+            <span>${isAdmin ? 'Gmail GSC + GA4' : 'Gmail Riêng của tôi'}</span>
             <span class="proj-header-count">${gscAccs.length + ga4Accs.length}</span>
           </div>
           <div style="display:inline-flex;gap:4px;">
-            <button type="button" class="btn-add-proj" onclick="startIndependentSeoOAuth('gsc')" title="Kết nối thêm Gmail Search Console">+ GSC</button>
-            <button type="button" class="btn-add-proj" onclick="startIndependentSeoOAuth('ga4')" title="Kết nối thêm Gmail Google Analytics 4">+ GA4</button>
+            ${canSelfGsc ? `<button type="button" class="btn-add-oauth-self" onclick="startIndependentSeoOAuth('gsc')" title="Kết nối thêm Gmail Search Console">+ GSC</button>` : ''}
+            ${canSelfGa4 ? `<button type="button" class="btn-add-oauth-self" onclick="startIndependentSeoOAuth('ga4')" title="Kết nối thêm Gmail Google Analytics 4">+ GA4</button>` : ''}
           </div>
         </div>
         <div style="padding:7px;display:flex;flex-direction:column;gap:5px;max-height:195px;overflow-y:auto;">
-          ${buildMiniRows(gscAccs, 'gsc', 'web', '📈')}
-          ${buildMiniRows(ga4Accs, 'ga4', 'prop', '📊')}
+          ${canSelfGsc ? buildMiniRows(gscAccs, 'gsc', 'web', '📈') : ''}
+          ${canSelfGa4 ? buildMiniRows(ga4Accs, 'ga4', 'prop', '📊') : ''}
         </div>
       `;
       return;
     }
 
     const svc = isGsc ? 'gsc' : 'ga4';
-    const svcInfo = isGsc ? state.providers?.gsc : state.providers?.ga4;
-    const accounts = svcInfo?.accounts || [];
-    const title = isGsc ? 'Tài khoản Gmail GSC' : 'Tài khoản Gmail GA4';
+    const svcInfo = isGsc ? gscInfo : ga4Info;
+    const canSelfThis = isGsc ? canSelfGsc : canSelfGa4;
+    if (!isAdmin && !canSelfThis) {
+      box.style.display = 'none';
+      return;
+    }
+
+    const accounts = (svcInfo?.accounts || []).filter((a) => isAdmin || a.isOwnAccount);
+    const title = isAdmin
+      ? isGsc
+        ? 'Tài khoản Gmail GSC'
+        : 'Tài khoản Gmail GA4'
+      : isGsc
+        ? 'Gmail GSC của tôi'
+        : 'Gmail GA4 của tôi';
     const unit = isGsc ? 'web' : 'prop';
 
     const listHtml =
       accounts.length === 0
         ? `<div style="font-size:11.5px;color:var(--text-muted);padding:10px 8px;text-align:center;">
-            Chưa kết nối tài khoản Gmail nào.<br/>Bấm <b>+ Thêm</b> để đăng nhập 1 chạm.
+            ${isAdmin ? 'Chưa kết nối tài khoản Gmail nào.' : 'Bạn chưa tự nối Gmail riêng nào.'}<br/>Bấm <b>+ Thêm</b> để đăng nhập 1 chạm.
           </div>`
         : accounts
             .map((a) => {
               const cnt = a.resources?.length || 0;
-              return `<div class="oauth-acc-row" title="${esc(a.email)} (${cnt} ${unit})">
+              const ownerTag = isAdmin && a.isTeamOwned ? ` [@${a.ownerUsername || 'team'}]` : '';
+              return `<div class="oauth-acc-row" title="${esc(a.email)}${esc(ownerTag)} (${cnt} ${unit})">
                 <div style="min-width:0;flex:1;">
-                  <div class="oauth-acc-email">${a.isPrimary ? '★ ' : ''}${esc(a.email)}</div>
+                  <div class="oauth-acc-email">${a.isPrimary && !a.isTeamOwned ? '★ ' : ''}${esc(a.email)}${ownerTag ? ` <span style="color:var(--primary);font-size:10px;">${esc(ownerTag)}</span>` : ''}</div>
                   <div style="font-size:10.5px;color:${a.lastError ? 'var(--err-text)' : 'var(--text-muted)'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                    ${a.lastError ? '⚠️ Cần bật API trên Cloud' : `${cnt} tài sản đã đồng bộ`}
+                    ${a.lastError ? '⚠️ Cần kiểm tra quyền' : `${cnt} tài sản đã đồng bộ`}
                   </div>
                 </div>
                 <button type="button" class="mini-icon-btn" style="color:var(--err-text);height:22px;padding:0 6px;" onclick="disconnectAnalyticsAccountUi('${svc}', '${esc(a.id)}', '${esc(a.email).replace(/'/g, "\\'")}')" title="Ngắt kết nối Gmail này">×</button>
@@ -767,7 +856,7 @@
           <span>${esc(title)}</span>
           <span class="proj-header-count">${accounts.length}</span>
         </div>
-        <button type="button" class="btn-add-proj" onclick="startIndependentSeoOAuth('${svc}')" title="Kết nối thêm tài khoản Gmail khác">+ Thêm</button>
+        <button type="button" class="btn-add-oauth-self" onclick="startIndependentSeoOAuth('${svc}')" title="Kết nối thêm tài khoản Gmail khác">+ Thêm</button>
       </div>
       <div style="padding:7px;display:flex;flex-direction:column;gap:5px;max-height:190px;overflow-y:auto;">
         ${listHtml}
@@ -1025,29 +1114,60 @@
     const tableWrap = document.getElementById('gscTableWrapSection');
     const sel = document.getElementById('selGscSiteUrl');
 
+    const isAdmin = !state.auth || Boolean(state.auth.isAdmin);
+    const canSelfGsc = isAdmin || Boolean(gscInfo.canSelfConnect);
+    const hasOwnGscAcc = (gscInfo.accounts || []).some((a) => a.isOwnAccount);
     const errAcc = (gscInfo.accounts || []).find((a) => a.lastError);
     const isDailyReady = Boolean(gscInfo.hasClientCredentials && gscInfo.configured && gscInfo.totalSites > 0);
 
     if (badge) {
       if (isDailyReady) {
         badge.className = 'status-pop-badge on';
-        badge.textContent = `${gscInfo.accountCount} Gmail • ${gscInfo.totalSites} Website`;
+        badge.textContent = isAdmin
+          ? `${gscInfo.accountCount} Gmail • ${gscInfo.totalSites} Website`
+          : `${gscInfo.totalSites} Website khả dụng`;
       } else if (gscInfo.hasClientCredentials && !gscInfo.configured) {
         badge.className = 'status-pop-badge warn';
-        badge.textContent = 'Chờ kết nối Gmail';
+        badge.textContent = canSelfGsc ? 'Chờ kết nối Gmail' : 'Chưa được cấp Website';
       } else {
         badge.className = 'status-pop-badge off';
-        badge.textContent = 'Thiết lập lần đầu';
+        badge.textContent = isAdmin ? 'Thiết lập lần đầu' : 'Chưa khả dụng';
       }
     }
 
     if (dailyWrap) dailyWrap.style.display = isDailyReady ? 'flex' : 'none';
-    if (syncIconBtn) syncIconBtn.style.display = isDailyReady ? 'inline-flex' : 'none';
+    if (syncIconBtn) syncIconBtn.style.display = isDailyReady && (isAdmin || (canSelfGsc && hasOwnGscAcc)) ? 'inline-flex' : 'none';
     if (tableWrap) tableWrap.style.display = isDailyReady || gscState.report ? '' : 'none';
 
     if (onboard) {
       if (isDailyReady && !errAcc) {
         onboard.style.display = 'none';
+      } else if (!isAdmin) {
+        onboard.style.display = 'block';
+        if (errAcc && errAcc.isOwnAccount) {
+          onboard.innerHTML = `
+            <div class="onboard-title" style="color:var(--warn-text);">⚠️ Cần kiểm tra quyền trên tài khoản ${esc(errAcc.email)}</div>
+            <div>${esc(errAcc.lastError)}</div>
+            <div class="onboard-actions">
+              <button type="button" class="btn-sm" onclick="syncGscSitesUi()">↻ Đồng bộ lại danh sách Website</button>
+              <button type="button" class="btn-sm btn-secondary" onclick="startIndependentSeoOAuth('gsc')">🔑 Kết nối lại Gmail</button>
+            </div>
+          `;
+        } else if (canSelfGsc && gscInfo.hasClientCredentials) {
+          onboard.innerHTML = `
+            <div class="onboard-title">📈 Kết nối Website Google Search Console của riêng bạn</div>
+            <div>Chọn tài khoản Gmail có quyền xem Website trên Search Console và nhớ <b>tích chọn ô vuông ☑ cấp quyền đọc dữ liệu</b> (nếu thấy cảnh báo Google chưa xác minh → bấm <b>Nâng cao → Tiếp tục</b>).</div>
+            <div class="onboard-actions">
+              <button type="button" onclick="startIndependentSeoOAuth('gsc')">🔑 + Kết nối Gmail GSC của tôi</button>
+              ${hasOwnGscAcc ? `<button type="button" class="btn-sm btn-secondary" onclick="syncGscSitesUi()">↻ Quét lại Website</button>` : ''}
+            </div>
+          `;
+        } else {
+          onboard.innerHTML = `
+            <div class="onboard-title">ℹ️ Chưa có Website Search Console nào khả dụng</div>
+            <div>${canSelfGsc && !gscInfo.hasClientCredentials ? 'Quản trị viên (Admin) chưa thiết lập cổng Google Cloud OAuth cho GSC.' : 'Tài khoản của bạn chưa được Quản trị viên cấp quyền xem Website nào. Vui lòng liên hệ Admin.'}</div>
+          `;
+        }
       } else if (!gscInfo.hasClientCredentials) {
         onboard.style.display = 'block';
         onboard.innerHTML = `
@@ -1096,11 +1216,12 @@
     if (sel) {
       const options = [];
       for (const acc of gscInfo.accounts || []) {
+        const tag = formatAnalyticsAccOwnerLabel(acc, isAdmin);
         for (const site of acc.resources || []) {
           const val = `${acc.id}||${site.siteUrl}`;
           options.push({
             val,
-            label: `🌐 ${site.displayName} — [${acc.email}]`,
+            label: `🌐 ${site.displayName} — [${tag}]`,
           });
         }
       }
@@ -1148,6 +1269,9 @@
       }
     } else {
       row.style.display = 'none';
+      if (gscState.subView === 'url_list' && urlLookupState.gsc.result && !urlLookupState.gsc.isDraftingNew) {
+        runUrlListLookup('gsc', false);
+      }
     }
   }
 
@@ -1399,6 +1523,43 @@
     }
   }
 
+  function syncGscTopModeUi() {
+    const isUrlList = gscState.subView === 'url_list';
+    document.getElementById('btnGscMode-overview')?.classList.toggle('active', !isUrlList);
+    document.getElementById('btnGscMode-url_list')?.classList.toggle('active', isUrlList);
+
+    const grid = document.getElementById('gscTopFormGrid');
+    const limitField = document.getElementById('wrapGscRowLimitField');
+    const overviewActions = document.getElementById('gscOverviewActionsRow');
+    const subToggle = document.getElementById('gscSubViewToggle');
+    const urlPanel = document.getElementById('gscUrlListPanel');
+    const quickInp = document.getElementById('inpGscQuickSearch');
+
+    if (grid) grid.classList.toggle('is-3col', isUrlList);
+    if (limitField) limitField.style.display = isUrlList ? 'none' : '';
+    if (overviewActions) overviewActions.style.display = isUrlList ? 'none' : 'flex';
+    if (subToggle) subToggle.style.display = isUrlList ? 'none' : 'inline-flex';
+    if (urlPanel && !isUrlList) urlPanel.style.display = 'none';
+    if (quickInp) {
+      quickInp.placeholder = isUrlList ? '🔍 Lọc nhanh URL trong danh sách...' : '🔍 Lọc nhanh Query hoặc URL...';
+    }
+  }
+
+  function switchGscTopMode(mode) {
+    if (mode === 'url_list') {
+      if (gscState.subView !== 'url_list') {
+        gscState.lastOverviewSubView = gscState.subView || 'queries';
+      }
+      setGscSubView('url_list');
+    } else {
+      const target =
+        gscState.lastOverviewSubView && gscState.lastOverviewSubView !== 'url_list'
+          ? gscState.lastOverviewSubView
+          : 'queries';
+      setGscSubView(target);
+    }
+  }
+
   function renderGscEverything() {
     const canBtn = document.getElementById('btnGscView-cannibal');
     if (canBtn) {
@@ -1412,6 +1573,21 @@
       gscState.lens = 'all';
     }
     syncSnapshotCountBadges();
+    syncGscTopModeUi();
+
+    if (gscState.subView === 'url_list') {
+      const snapBanner = document.getElementById('gscSnapshotBanner');
+      const kpiGrid = document.getElementById('gscKpiGrid');
+      const trendCard = document.getElementById('gscTrendCard');
+      const lensBar = document.getElementById('gscLensBar');
+      if (snapBanner) snapBanner.style.display = 'none';
+      if (kpiGrid) kpiGrid.style.display = 'none';
+      if (trendCard) trendCard.style.display = 'none';
+      if (lensBar) lensBar.style.display = 'none';
+      applyGscFiltersAndRenderTable(false);
+      return;
+    }
+
     renderSnapshotActiveBanner('gsc');
     renderGscKpis();
     renderGscTrend();
@@ -1516,7 +1692,7 @@
     const bar = document.getElementById('gscLensBar');
     if (!bar) return;
     const rep = gscState.report;
-    if (!rep || !rep.queries?.length || !state.showInferred) {
+    if (!rep || !rep.queries?.length || !state.showInferred || gscState.subView === 'url_list') {
       bar.style.display = 'none';
       return;
     }
@@ -1551,9 +1727,18 @@
   }
 
   function setGscSubView(view) {
+    const prevWasUrlList = gscState.subView === 'url_list';
+    if (view !== 'url_list') {
+      gscState.lastOverviewSubView = view;
+    }
     gscState.subView = view;
     gscState.page = 1;
-    if (view === 'queries') {
+    if (view === 'url_list') {
+      if (!urlLookupState.gsc.rawText && urlLookupState.lastSharedText) {
+        urlLookupState.gsc.rawText = urlLookupState.lastSharedText;
+      }
+      urlLookupState.gsc.page = 1;
+    } else if (view === 'queries') {
       gscState.sortBy = 'clicks';
       gscState.sortDir = 'desc';
     } else if (view === 'pages') {
@@ -1564,7 +1749,13 @@
       gscState.sortDir = 'desc';
     }
     syncGscSubViewButtons();
-    applyGscFiltersAndRenderTable(true);
+    if (prevWasUrlList !== (view === 'url_list')) {
+      renderGscEverything();
+    } else {
+      syncGscTopModeUi();
+      renderGscLensStrip();
+      applyGscFiltersAndRenderTable(true);
+    }
   }
 
   function syncGscSubViewButtons() {
@@ -1616,11 +1807,11 @@
       }));
     }
     gscState.subView = 'queries';
+    gscState.lastOverviewSubView = 'queries';
     gscState.lens = 'all';
     gscState.page = 1;
     syncGscSubViewButtons();
-    renderGscLensStrip();
-    applyGscFiltersAndRenderTable(true);
+    renderGscEverything();
     if (cleanUrl) {
       loadGscSinglePageQueries(cleanUrl, false);
     }
@@ -1671,6 +1862,7 @@
   function onGscFilterChange() {
     gscState.searchQuery = (document.getElementById('inpGscQuickSearch')?.value || '').trim().toLowerCase();
     gscState.page = 1;
+    urlLookupState.gsc.page = 1;
     applyGscFiltersAndRenderTable(true);
   }
 
@@ -1700,7 +1892,17 @@
     const countEl = document.getElementById('lblGscTableCount');
     const chipWrap = document.getElementById('gscActivePageFilterChip');
     const enrichBtn = document.getElementById('btnGscEnrichMissingAds');
+    const urlPanelEl = document.getElementById('gscUrlListPanel');
     if (!container) return;
+
+    if (gscState.subView === 'url_list') {
+      if (chipWrap) chipWrap.innerHTML = '';
+      if (enrichBtn) enrichBtn.style.display = 'none';
+      renderUrlListWorkspaceView('gsc');
+      updateGscBulkDock();
+      return;
+    }
+    if (urlPanelEl) urlPanelEl.style.display = 'none';
 
     const pageSpecSig = gscState.pageUrlFilter ? makeGscPageSpecificSig(gscState.pageUrlFilter) : '';
     const pageSpecHit = pageSpecSig ? gscState.pageSpecificQueriesMap.get(pageSpecSig) : null;
@@ -2263,6 +2465,10 @@
   }
 
   async function exportGscExcel(forceSelectedOnly = false) {
+    if (gscState.subView === 'url_list') {
+      await exportUrlListExcel('gsc');
+      return;
+    }
     const rep = gscState.report;
     if (!rep) {
       showToast('Hãy bấm "Tải & Phân tích GSC" trước khi xuất file Excel.', 'error');
@@ -2322,6 +2528,10 @@
   }
 
   async function copyGscForGoogleSheets(forceSelectedOnly = false) {
+    if (gscState.subView === 'url_list') {
+      await copyUrlListForGoogleSheets('gsc');
+      return;
+    }
     const rep = gscState.report;
     if (!rep) {
       showToast('Hãy bấm "Tải & Phân tích GSC" trước khi sao chép dữ liệu.', 'error');
@@ -2436,6 +2646,10 @@
   }
 
   function exportGscCsv(forceSelectedOnly = false) {
+    if (gscState.subView === 'url_list') {
+      exportUrlListCsv('gsc');
+      return;
+    }
     const rep = gscState.report;
     if (!rep) {
       showToast('Chưa có dữ liệu GSC để xuất CSV.', 'error');
@@ -2596,16 +2810,62 @@
     const isFunnel = ga4State.mainTab === 'full_funnel';
     const isStd = !isExplorer && !isFunnel;
 
+    const isAdmin = !state.auth || Boolean(state.auth.isAdmin);
+    const canSelfGa4 = isAdmin || Boolean(ga4Info.canSelfConnect);
+    const canSelfGsc = isAdmin || Boolean(gscInfo.canSelfConnect);
+    const hasOwnGa4Acc = (ga4Info.accounts || []).some((a) => a.isOwnAccount);
+
     const errAcc = (ga4Info.accounts || []).find((a) => a.lastError);
     const isDailyReady = Boolean(ga4Info.hasClientCredentials && ga4Info.configured && ga4Info.totalProperties > 0);
     const isGscReadyForFunnel = Boolean(gscInfo.configured && gscInfo.totalSites > 0);
 
-    if (titleEl) {
+    const topModeTabs = document.getElementById('ga4TopModeTabs');
+    const btnModeOv = document.getElementById('btnGa4Mode-overview');
+    const btnModeUrl = document.getElementById('btnGa4Mode-url_list');
+    const overviewActionsRow = document.getElementById('ga4OverviewActionsRow');
+    const ga4UrlPanel = document.getElementById('ga4UrlListPanel');
+    const funnelUrlPanel = document.getElementById('funnelUrlListPanel');
+    const ga4ViewHdr = document.getElementById('ga4ViewTabsHeader');
+
+    const isUrlListActive =
+      (isStd && ga4State.subView === 'url_list') || (isFunnel && ga4State.funnel.lens === 'url_list');
+
+    if (topModeTabs && titleEl) {
+      if (isExplorer) {
+        topModeTabs.style.display = 'none';
+        titleEl.style.display = '';
+        titleEl.textContent = '🧩 Thiết kế & Lưu trữ Bảng Báo cáo Tùy chỉnh (GA4 Explorer)';
+      } else {
+        topModeTabs.style.display = 'flex';
+        titleEl.style.display = 'none';
+        if (btnModeOv) {
+          btnModeOv.textContent = isFunnel ? '1. Phân tích Toàn Phễu (GSC × GA4)' : '1. Phân tích Toàn Website (GA4)';
+          btnModeOv.classList.toggle('active', !isUrlListActive);
+        }
+        if (btnModeUrl) {
+          btnModeUrl.textContent = isFunnel ? '2. Tra cứu List URL Hàng loạt (GSC × GA4)' : '2. Tra cứu List URL Hàng loạt';
+          btnModeUrl.classList.toggle('active', isUrlListActive);
+        }
+      }
+    } else if (titleEl) {
       titleEl.textContent = isFunnel
         ? '🔗 Phân tích Toàn Phễu SEO (Search Console ⇄ Analytics 4 × Volume Ads)'
         : isExplorer
           ? '🧩 Thiết kế & Lưu trữ Bảng Báo cáo Tùy chỉnh (GA4 Explorer)'
           : '📊 Phân tích Trang Đích SEO & Chuyển đổi (GA4)';
+    }
+
+    if (overviewActionsRow) {
+      overviewActionsRow.style.display = !isExplorer && isUrlListActive ? 'none' : 'flex';
+    }
+    if (ga4UrlPanel && !(isStd && ga4State.subView === 'url_list')) {
+      ga4UrlPanel.style.display = 'none';
+    }
+    if (funnelUrlPanel && !(isFunnel && ga4State.funnel.lens === 'url_list')) {
+      funnelUrlPanel.style.display = 'none';
+    }
+    if (ga4ViewHdr) {
+      ga4ViewHdr.style.display = isStd && ga4State.subView === 'url_list' ? 'none' : '';
     }
 
     if (speedBadge && !isFunnel) {
@@ -2623,22 +2883,25 @@
         }
       } else if (isDailyReady) {
         badge.className = 'status-pop-badge on';
-        badge.textContent = `${ga4Info.accountCount} Gmail • ${ga4Info.totalProperties} Property`;
+        badge.textContent = isAdmin
+          ? `${ga4Info.accountCount} Gmail • ${ga4Info.totalProperties} Property`
+          : `${ga4Info.totalProperties} Property khả dụng`;
       } else if (ga4Info.hasClientCredentials && !ga4Info.configured) {
         badge.className = 'status-pop-badge warn';
-        badge.textContent = 'Chờ kết nối Gmail';
+        badge.textContent = canSelfGa4 ? 'Chờ kết nối Gmail' : 'Chưa được cấp Property';
       } else {
         badge.className = 'status-pop-badge off';
-        badge.textContent = 'Thiết lập lần đầu';
+        badge.textContent = isAdmin ? 'Thiết lập lần đầu' : 'Chưa khả dụng';
       }
     }
 
     if (dailyWrap) dailyWrap.style.display = isDailyReady ? 'flex' : 'none';
-    if (syncIconBtn) syncIconBtn.style.display = isDailyReady ? 'inline-flex' : 'none';
+    if (syncIconBtn) syncIconBtn.style.display = isDailyReady && (isAdmin || (canSelfGa4 && hasOwnGa4Acc)) ? 'inline-flex' : 'none';
 
     if (topGrid) {
       topGrid.classList.toggle('is-funnel-grid', isFunnel);
       topGrid.classList.toggle('is-explorer-grid', isExplorer);
+      topGrid.classList.toggle('is-3col', isStd && ga4State.subView === 'url_list');
     }
     if (wrapFunnelGsc) {
       wrapFunnelGsc.style.display = isFunnel ? '' : 'none';
@@ -2647,7 +2910,7 @@
       funnelGscWrap.innerHTML = buildFunnelGscSelectHtml(ga4State.funnel.report);
     }
     if (wrapScope) wrapScope.style.display = isStd ? '' : 'none';
-    if (wrapLimit) wrapLimit.style.display = isStd ? '' : 'none';
+    if (wrapLimit) wrapLimit.style.display = isStd && ga4State.subView !== 'url_list' ? '' : 'none';
 
     if (tableWrap) {
       tableWrap.style.display = isStd && (isDailyReady || ga4State.report) ? '' : 'none';
@@ -2696,18 +2959,48 @@
           onboard.style.display = 'block';
           onboard.innerHTML = `
             <div class="onboard-title" style="color:var(--warn-text);">🔗 Kết nối thêm Google Search Console để ghép Toàn Phễu GSC × GA4</div>
-            <div>GA4 đã sẵn sàng, bạn chỉ cần kết nối tài khoản Gmail có quyền xem Search Console để hệ thống tự động ghép Thứ hạng/Clicks GSC với Phiên/Chuyển đổi GA4 trên từng URL.</div>
+            <div>GA4 đã sẵn sàng, ${canSelfGsc ? 'bạn chỉ cần kết nối tài khoản Gmail có quyền xem Search Console' : 'tài khoản của bạn cần được Quản trị viên cấp thêm Website GSC'} để ghép Thứ hạng/Clicks GSC với Phiên/Chuyển đổi GA4 trên từng URL.</div>
             <div class="onboard-actions">
               ${
-                gscInfo.hasClientCredentials
-                  ? `<button type="button" class="btn-sm" onclick="startIndependentSeoOAuth('gsc')">🔑 + Kết nối Gmail GSC</button>`
-                  : `<button type="button" class="btn-sm" onclick="openSeoOAuthSettingsModal('gsc')">⚙ Thiết lập Cổng OAuth GSC</button>`
+                canSelfGsc
+                  ? gscInfo.hasClientCredentials
+                    ? `<button type="button" class="btn-sm" onclick="startIndependentSeoOAuth('gsc')">🔑 + Kết nối Gmail GSC</button>`
+                    : isAdmin
+                      ? `<button type="button" class="btn-sm" onclick="openSeoOAuthSettingsModal('gsc')">⚙ Thiết lập Cổng OAuth GSC</button>`
+                      : ''
+                  : ''
               }
               <button type="button" class="btn-sm btn-secondary" onclick="enterGscWorkspace()">📈 Mở tab Search Console</button>
             </div>
           `;
         } else {
           onboard.style.display = 'none';
+        }
+      } else if (!isAdmin) {
+        onboard.style.display = 'block';
+        if (errAcc && errAcc.isOwnAccount) {
+          onboard.innerHTML = `
+            <div class="onboard-title" style="color:var(--warn-text);">⚠️ Cần kiểm tra quyền trên tài khoản ${esc(errAcc.email)}</div>
+            <div>${esc(errAcc.lastError)}</div>
+            <div class="onboard-actions">
+              <button type="button" class="btn-sm" onclick="syncGa4PropertiesUi()">↻ Đồng bộ lại Property</button>
+              <button type="button" class="btn-sm btn-secondary" onclick="promptManualGa4Property()">➕ Nhập thủ công mã Property ID</button>
+            </div>
+          `;
+        } else if (canSelfGa4 && ga4Info.hasClientCredentials) {
+          onboard.innerHTML = `
+            <div class="onboard-title">📊 Kết nối Google Analytics 4 (GA4) của riêng bạn</div>
+            <div>Chọn tài khoản Gmail có quyền xem GA4 Property và nhớ <b>tích chọn ô vuông ☑ cấp quyền đọc Google Analytics</b> (nếu thấy cảnh báo Google chưa xác minh → bấm <b>Nâng cao → Tiếp tục</b>).</div>
+            <div class="onboard-actions">
+              <button type="button" onclick="startIndependentSeoOAuth('ga4')">🔑 + Kết nối Gmail GA4 của tôi</button>
+              ${hasOwnGa4Acc ? `<button type="button" class="btn-sm btn-secondary" onclick="syncGa4PropertiesUi()">↻ Quét lại Property</button><button type="button" class="btn-sm btn-secondary" onclick="promptManualGa4Property()">➕ Nhập mã Property ID</button>` : ''}
+            </div>
+          `;
+        } else {
+          onboard.innerHTML = `
+            <div class="onboard-title">ℹ️ Chưa có GA4 Property nào khả dụng</div>
+            <div>${canSelfGa4 && !ga4Info.hasClientCredentials ? 'Quản trị viên (Admin) chưa thiết lập cổng Google Cloud OAuth cho GA4.' : 'Tài khoản của bạn chưa được Quản trị viên cấp quyền xem GA4 Property nào. Vui lòng liên hệ Admin.'}</div>
+          `;
         }
       } else if (!ga4Info.hasClientCredentials) {
         onboard.style.display = 'block';
@@ -2758,11 +3051,12 @@
     if (sel) {
       const options = [];
       for (const acc of ga4Info.accounts || []) {
+        const tag = formatAnalyticsAccOwnerLabel(acc, isAdmin);
         for (const prop of acc.resources || []) {
           const val = `${acc.id}||${prop.propertyId}`;
           options.push({
             val,
-            label: `📊 ${prop.fullLabel || prop.displayName} — [${acc.email}]`,
+            label: `📊 ${prop.fullLabel || prop.displayName} — [${tag}]`,
           });
         }
       }
@@ -2784,7 +3078,9 @@
                 `<option value="${esc(o.val)}" ${o.val === ga4State.selectedPropCombo ? 'selected' : ''}>${esc(o.label)}</option>`
             )
             .join('') +
-          '<option value="__manual__">➕ Nhập thêm mã Property ID khác...</option>';
+          (isAdmin || (canSelfGa4 && hasOwnGa4Acc)
+            ? '<option value="__manual__">➕ Nhập thêm mã Property ID khác...</option>'
+            : '');
       }
     }
   }
@@ -2825,6 +3121,11 @@
       }
     } else {
       row.style.display = 'none';
+      if (ga4State.mainTab === 'standard' && ga4State.subView === 'url_list' && urlLookupState.ga4.result && !urlLookupState.ga4.isDraftingNew) {
+        runUrlListLookup('ga4', false);
+      } else if (ga4State.mainTab === 'full_funnel' && ga4State.funnel.lens === 'url_list' && urlLookupState.full_funnel.result && !urlLookupState.full_funnel.isDraftingNew) {
+        runUrlListLookup('full_funnel', false);
+      }
     }
   }
 
@@ -2980,13 +3281,44 @@
     }
   }
 
+  function switchGa4TopMode(mode) {
+    if (ga4State.mainTab === 'full_funnel') {
+      if (mode === 'url_list') {
+        if (ga4State.funnel.lens !== 'url_list') {
+          ga4State.funnel.lastOverviewLens = ga4State.funnel.lens || 'all';
+        }
+        setGa4FunnelLens('url_list');
+      } else {
+        const target =
+          ga4State.funnel.lastOverviewLens && ga4State.funnel.lastOverviewLens !== 'url_list'
+            ? ga4State.funnel.lastOverviewLens
+            : 'all';
+        setGa4FunnelLens(target);
+      }
+      return;
+    }
+
+    if (mode === 'url_list') {
+      if (ga4State.subView !== 'url_list') {
+        ga4State.lastOverviewSubView = ga4State.subView || 'kpi_summary';
+      }
+      setGa4SubView('url_list');
+    } else {
+      const target =
+        ga4State.lastOverviewSubView && ga4State.lastOverviewSubView !== 'url_list'
+          ? ga4State.lastOverviewSubView
+          : 'kpi_summary';
+      setGa4SubView(target);
+    }
+  }
+
   function renderGa4Everything() {
     const isExplorer = ga4State.mainTab === 'custom_explorer';
     const isFunnel = ga4State.mainTab === 'full_funnel';
     syncGa4ControlBarUi();
-    renderSnapshotActiveBanner(isFunnel ? 'full_funnel' : isExplorer ? 'none' : 'ga4');
 
     if (isExplorer || isFunnel) {
+      renderSnapshotActiveBanner(isFunnel && ga4State.funnel.lens !== 'url_list' ? 'full_funnel' : 'none');
       const kpiGrid = document.getElementById('ga4KpiGrid');
       const trendCard = document.getElementById('ga4TrendCard');
       const lensBar = document.getElementById('ga4LensBar');
@@ -3009,6 +3341,19 @@
       return;
     }
 
+    if (ga4State.subView === 'url_list') {
+      renderSnapshotActiveBanner('none');
+      const kpiGrid = document.getElementById('ga4KpiGrid');
+      const trendCard = document.getElementById('ga4TrendCard');
+      const lensBar = document.getElementById('ga4LensBar');
+      if (kpiGrid) kpiGrid.style.display = 'none';
+      if (trendCard) trendCard.style.display = 'none';
+      if (lensBar) lensBar.style.display = 'none';
+      applyGa4FiltersAndRenderTable();
+      return;
+    }
+
+    renderSnapshotActiveBanner('ga4');
     if (!state.showInferred && (ga4State.lens === 'lowEngagement' || ga4State.lens === 'decay' || ga4State.lens === 'growing')) {
       ga4State.lens = 'all';
     }
@@ -3119,7 +3464,7 @@
     const bar = document.getElementById('ga4LensBar');
     if (!bar) return;
     const rep = ga4State.report;
-    if (!rep) {
+    if (!rep || ga4State.subView === 'url_list') {
       bar.style.display = 'none';
       return;
     }
@@ -3178,11 +3523,26 @@
   }
 
   function setGa4SubView(view) {
+    const prevWasUrlList = ga4State.subView === 'url_list';
+    if (view !== 'url_list') {
+      ga4State.lastOverviewSubView = view;
+    }
     ga4State.subView = view;
-    try {
-      window.localStorage?.setItem('kp_ga4_subview', view);
-    } catch {}
+    if (view !== 'url_list') {
+      try {
+        window.localStorage?.setItem('kp_ga4_subview', view);
+      } catch {}
+    }
     ga4State.page = 1;
+    if (view === 'url_list') {
+      if (!urlLookupState.ga4.rawText && urlLookupState.lastSharedText) {
+        urlLookupState.ga4.rawText = urlLookupState.lastSharedText;
+      }
+      urlLookupState.ga4.page = 1;
+      syncGa4SubViewButtons();
+      renderGa4Everything();
+      return;
+    }
     const cfg = resolveActiveGa4ViewConfig();
     if (cfg.dataset === 'site_search') ga4State.sortBy = 'searches';
     else if (cfg.dataset === 'all_pages') ga4State.sortBy = 'views';
@@ -3191,8 +3551,12 @@
     else ga4State.sortBy = 'sessions';
     ga4State.sortDir = 'desc';
     syncGa4SubViewButtons();
-    renderGa4LensStrip();
-    applyGa4FiltersAndRenderTable();
+    if (prevWasUrlList) {
+      renderGa4Everything();
+    } else {
+      renderGa4LensStrip();
+      applyGa4FiltersAndRenderTable();
+    }
   }
 
   function renderGa4CustomViewsStrip() {
@@ -3228,6 +3592,7 @@
   function onGa4FilterChange() {
     ga4State.searchQuery = (document.getElementById('inpGa4QuickSearch')?.value || '').trim().toLowerCase();
     ga4State.page = 1;
+    urlLookupState.ga4.page = 1;
     applyGa4FiltersAndRenderTable();
   }
 
@@ -3859,7 +4224,18 @@
     const container = document.getElementById('ga4TableContainer');
     const countEl = document.getElementById('lblGa4TableCount');
     const pageEl = document.getElementById('ga4PaginationContainer');
+    const urlPanelEl = document.getElementById('ga4UrlListPanel');
+    const colBtn = document.getElementById('btnGa4CustomizeCols');
     if (!container) return;
+
+    if (ga4State.subView === 'url_list') {
+      if (colBtn) colBtn.style.display = 'none';
+      renderUrlListWorkspaceView('ga4');
+      updateGa4BulkDock();
+      return;
+    }
+    if (urlPanelEl) urlPanelEl.style.display = 'none';
+    if (colBtn) colBtn.style.display = '';
 
     const rep = ga4State.report;
     if (!rep) {
@@ -4861,6 +5237,10 @@
       await exportGa4FullFunnelExcel();
       return;
     }
+    if (ga4State.subView === 'url_list') {
+      await exportUrlListExcel('ga4');
+      return;
+    }
     const rep = ga4State.report;
     if (!rep) {
       showToast('Hãy bấm "Tải & Phân tích GA4" trước khi xuất file Excel.', 'error');
@@ -5058,6 +5438,10 @@
       await copyGa4FullFunnelForGoogleSheets();
       return;
     }
+    if (ga4State.subView === 'url_list') {
+      await copyUrlListForGoogleSheets('ga4');
+      return;
+    }
     const rep = ga4State.report;
     if (!rep) {
       showToast('Hãy bấm "Tải & Phân tích GA4" trước khi sao chép dữ liệu.', 'error');
@@ -5082,6 +5466,10 @@
     }
     if (ga4State.mainTab === 'full_funnel') {
       exportGa4FullFunnelCsv();
+      return;
+    }
+    if (ga4State.subView === 'url_list') {
+      exportUrlListCsv('ga4');
       return;
     }
     const rep = ga4State.report;
@@ -7021,6 +7409,17 @@
       }
     }
 
+    if (fn.lens === 'url_list') {
+      const kpiGrid = document.getElementById('ga4FunnelKpiGrid');
+      const aiCard = document.getElementById('ga4FunnelAiAuditCard');
+      const lensBar = document.getElementById('ga4FunnelLensBar');
+      if (kpiGrid) kpiGrid.style.display = 'none';
+      if (aiCard) aiCard.style.display = 'none';
+      if (lensBar) lensBar.style.display = 'none';
+      applyFullFunnelSearchAndRenderTable();
+      return;
+    }
+
     renderFullFunnelKpis();
     renderFullFunnelAiAuditCard();
     renderFullFunnelLensBar();
@@ -7090,7 +7489,7 @@
     const bar = document.getElementById('ga4FunnelLensBar');
     if (!bar) return;
     const rep = ga4State.funnel.report;
-    if (!rep) {
+    if (!rep || ga4State.funnel.lens === 'url_list') {
       bar.style.display = 'none';
       return;
     }
@@ -7129,22 +7528,40 @@
 
   function setGa4FunnelLens(nextLens) {
     const fn = ga4State.funnel;
+    const prevWasUrlList = fn.lens === 'url_list';
+    if (nextLens === 'url_list') {
+      if (fn.lens !== 'url_list') {
+        fn.lastOverviewLens = fn.lens || 'all';
+      }
+      fn.lens = 'url_list';
+      if (!urlLookupState.full_funnel.rawText && urlLookupState.lastSharedText) {
+        urlLookupState.full_funnel.rawText = urlLookupState.lastSharedText;
+      }
+      urlLookupState.full_funnel.page = 1;
+      renderGa4Everything();
+      return;
+    }
     const prevWasSearch = fn.lens === 'site_search';
-    const nextIsSearch = nextLens === 'site_search';
     fn.lens = fn.lens === nextLens && nextLens !== 'all' && nextLens !== 'site_search' ? 'all' : nextLens;
+    fn.lastOverviewLens = fn.lens;
     fn.page = 1;
     if (prevWasSearch !== (fn.lens === 'site_search')) {
       fn.sortBy = fn.lens === 'site_search' ? 'siteSearches' : 'gscClicks';
       fn.sortDir = 'desc';
     }
-    renderFullFunnelLensBar();
-    applyFullFunnelSearchAndRenderTable();
+    if (prevWasUrlList) {
+      renderGa4Everything();
+    } else {
+      renderFullFunnelLensBar();
+      applyFullFunnelSearchAndRenderTable();
+    }
   }
 
   function onGa4FunnelQuickSearchInput(val) {
     const fn = ga4State.funnel;
     fn.quickSearch = String(val || '');
     fn.page = 1;
+    urlLookupState.full_funnel.page = 1;
     const wrap = document.getElementById('ga4FunnelQuickSearchWrap');
     const clr = document.getElementById('btnClearGa4FunnelSearch');
     const hasVal = fn.quickSearch.trim().length > 0;
@@ -7262,9 +7679,19 @@
     const container = document.getElementById('ga4FunnelTableContainer');
     const countEl = document.getElementById('lblGa4FunnelTableCount');
     const pagEl = document.getElementById('ga4FunnelPaginationContainer');
+    const urlPanelEl = document.getElementById('funnelUrlListPanel');
+    const refreshBtn = document.getElementById('btnRefreshFullFunnel');
     if (!container) return;
 
     const fn = ga4State.funnel;
+    if (fn.lens === 'url_list') {
+      if (refreshBtn) refreshBtn.style.display = 'none';
+      renderUrlListWorkspaceView('full_funnel');
+      return;
+    }
+    if (urlPanelEl) urlPanelEl.style.display = 'none';
+    if (refreshBtn) refreshBtn.style.display = '';
+
     const rep = fn.report;
     if (!rep) {
       if (countEl) countEl.textContent = '0 dòng';
@@ -7863,6 +8290,10 @@
   }
 
   async function copyGa4FullFunnelForGoogleSheets() {
+    if (ga4State.funnel.lens === 'url_list') {
+      await copyUrlListForGoogleSheets('full_funnel');
+      return;
+    }
     const { rows2D, label } = buildGa4FullFunnelRows2D();
     if (rows2D.length <= 1) {
       showToast('Hãy bấm "🔗 Tải & Phân tích Toàn Phễu" trước khi sao chép sang Google Sheets.', 'error');
@@ -7875,6 +8306,10 @@
   }
 
   async function exportGa4FullFunnelExcel() {
+    if (ga4State.funnel.lens === 'url_list') {
+      await exportUrlListExcel('full_funnel');
+      return;
+    }
     const fn = ga4State.funnel;
     const rep = fn.report;
     if (!rep) {
@@ -7913,6 +8348,10 @@
   }
 
   function exportGa4FullFunnelCsv() {
+    if (ga4State.funnel.lens === 'url_list') {
+      exportUrlListCsv('full_funnel');
+      return;
+    }
     const { rows2D, label } = buildGa4FullFunnelRows2D();
     if (rows2D.length <= 1) {
       showToast('Chưa có dữ liệu Toàn Phễu để xuất CSV.', 'error');
@@ -8544,6 +8983,1364 @@
     }
   }
 
+  // ==========================================================================
+  // 9. BULK URL LIST LOOKUP (GSC, GA4 & FULL-FUNNEL GSC × GA4)
+  // ==========================================================================
+
+  function countValidBulkUrlLines(rawText = '') {
+    const lines = String(rawText || '').split(/\r?\n/);
+    const seen = new Set();
+    let count = 0;
+    for (const raw of lines) {
+      let s = String(raw || '').trim();
+      if (!s) continue;
+      if (s.includes('\t')) {
+        const cells = s.split('\t').map((c) => c.trim()).filter(Boolean);
+        s = cells.find((c) => /^https?:\/\//i.test(c) || c.startsWith('/')) || cells[0] || '';
+      }
+      s = s.replace(/^["']|["']$/g, '').trim();
+      if (!s || /^(url|link|page|pages|landing\s*page|page\s*path|đường\s*dẫn|liên\s*kết|#)$/i.test(s)) continue;
+      const key = normalizeGscPathOnlyKey(s) || s.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      count++;
+      if (count >= 1000) break;
+    }
+    return count;
+  }
+
+  function getUrlLookupDomIds(scope) {
+    if (scope === 'gsc') {
+      return {
+        panelId: 'gscUrlListPanel',
+        tableId: 'gscTableContainer',
+        countId: 'lblGscTableCount',
+        pagId: 'gscPaginationContainer',
+        wrapId: 'gscTableWrapSection',
+        textareaId: 'inpUrlLookup_gsc',
+        fileId: 'fileUrlLookup_gsc',
+        countPillId: 'lblUrlLookupCount_gsc',
+      };
+    }
+    if (scope === 'ga4') {
+      return {
+        panelId: 'ga4UrlListPanel',
+        tableId: 'ga4TableContainer',
+        countId: 'lblGa4TableCount',
+        pagId: 'ga4PaginationContainer',
+        wrapId: 'ga4TableWrapSection',
+        textareaId: 'inpUrlLookup_ga4',
+        fileId: 'fileUrlLookup_ga4',
+        countPillId: 'lblUrlLookupCount_ga4',
+      };
+    }
+    return {
+      panelId: 'funnelUrlListPanel',
+      tableId: 'ga4FunnelTableContainer',
+      countId: 'lblGa4FunnelTableCount',
+      pagId: 'ga4FunnelPaginationContainer',
+      wrapId: 'ga4FunnelTableWrap',
+      textareaId: 'inpUrlLookup_full_funnel',
+      fileId: 'fileUrlLookup_full_funnel',
+      countPillId: 'lblUrlLookupCount_full_funnel',
+    };
+  }
+
+  function onUrlLookupTextareaInput(scope, val) {
+    const st = urlLookupState[scope];
+    if (!st) return;
+    st.rawText = String(val || '');
+    if (st.rawText.trim()) {
+      urlLookupState.lastSharedText = st.rawText;
+    }
+    const { countPillId } = getUrlLookupDomIds(scope);
+    const pill = document.getElementById(countPillId);
+    if (pill) {
+      const cnt = countValidBulkUrlLines(st.rawText);
+      pill.textContent = `${fmtNum(cnt)} URL`;
+    }
+  }
+
+  function onUrlLookupTextareaKeydown(scope, event) {
+    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+      event.preventDefault();
+      runUrlListLookup(scope, false);
+    }
+  }
+
+  function clearUrlLookupInput(scope) {
+    const st = urlLookupState[scope];
+    if (!st) return;
+    st.rawText = '';
+    const { textareaId, countPillId } = getUrlLookupDomIds(scope);
+    const ta = document.getElementById(textareaId);
+    if (ta) {
+      ta.value = '';
+      ta.focus();
+    }
+    const pill = document.getElementById(countPillId);
+    if (pill) pill.textContent = '0 URL';
+  }
+
+  function startNewUrlLookupList(scope) {
+    const st = urlLookupState[scope];
+    if (!st) return;
+    if (st.rawText.trim() && !st.lastExecutedText) {
+      st.lastExecutedText = st.rawText;
+    }
+    st.rawText = '';
+    st.isDraftingNew = true;
+    st.collapsed = false;
+    renderUrlLookupPanel(scope);
+    const { textareaId } = getUrlLookupDomIds(scope);
+    setTimeout(() => document.getElementById(textareaId)?.focus(), 30);
+  }
+
+  function cancelDraftNewUrlLookup(scope) {
+    const st = urlLookupState[scope];
+    if (!st) return;
+    if (st.lastExecutedText) {
+      st.rawText = st.lastExecutedText;
+    }
+    st.isDraftingNew = false;
+    st.collapsed = Boolean(st.result);
+    renderUrlLookupPanel(scope);
+  }
+
+  async function pasteUrlLookupFromClipboard(scope, runImmediately = false) {
+    const st = urlLookupState[scope];
+    if (!st) return;
+    try {
+      const clipText = await navigator.clipboard?.readText?.();
+      const trimmed = String(clipText || '').trim();
+      const validCnt = countValidBulkUrlLines(trimmed);
+      if (!trimmed || validCnt === 0) {
+        showToast('Clipboard đang trống hoặc chưa có đường dẫn URL hợp lệ — Hãy copy cột URL rồi dán vào ô bên dưới.', 'info');
+        startNewUrlLookupList(scope);
+        return;
+      }
+      st.rawText = trimmed;
+      urlLookupState.lastSharedText = trimmed;
+      st.isDraftingNew = false;
+      if (runImmediately) {
+        st.collapsed = false;
+        renderUrlLookupPanel(scope);
+        await runUrlListLookup(scope, false);
+      } else {
+        st.collapsed = false;
+        renderUrlLookupPanel(scope);
+        showToast(`Đã dán ${fmtNum(validCnt)} URL từ Clipboard — Nhấn Ctrl + Enter hoặc bấm "🚀 Tra cứu List URL"!`, 'success');
+        const { textareaId } = getUrlLookupDomIds(scope);
+        setTimeout(() => document.getElementById(textareaId)?.focus(), 30);
+      }
+    } catch {
+      showToast('Trình duyệt chưa cấp quyền đọc Clipboard tự động — Đã mở sẵn ô trống, bạn chỉ cần nhấn Ctrl + V!', 'info');
+      startNewUrlLookupList(scope);
+    }
+  }
+
+  function triggerUrlLookupFilePick(scope) {
+    const { fileId } = getUrlLookupDomIds(scope);
+    const el = document.getElementById(fileId);
+    if (el) {
+      el.value = '';
+      el.click();
+    }
+  }
+
+  function onUrlLookupFileSelected(scope, inputEl) {
+    const file = inputEl?.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const txt = String(reader.result || '');
+      const st = urlLookupState[scope];
+      if (!st) return;
+      st.rawText = txt;
+      if (txt.trim()) urlLookupState.lastSharedText = txt;
+      st.collapsed = false;
+      renderUrlListWorkspaceView(scope);
+      const cnt = countValidBulkUrlLines(txt);
+      showToast(`Đã nạp ${fmtNum(cnt)} URL từ tệp "${file.name}" — Bấm "🚀 Tra cứu List URL" để chạy ngay!`, 'success');
+    };
+    reader.readAsText(file, 'utf-8');
+  }
+
+  function setUrlLookupMode(scope, nextMode) {
+    const st = urlLookupState[scope];
+    if (!st) return;
+    st.urlMode = nextMode === 'page_path' ? 'page_path' : 'landing_page';
+    renderUrlLookupPanel(scope);
+    if (st.result && st.rawText.trim()) {
+      runUrlListLookup(scope, false);
+    }
+  }
+
+  function setUrlLookupFunnelScope(nextScope) {
+    urlLookupState.full_funnel.channelScope = nextScope === 'all' ? 'all' : 'organic';
+    if (urlLookupState.full_funnel.result && urlLookupState.full_funnel.rawText.trim()) {
+      runUrlListLookup('full_funnel', false);
+    }
+  }
+
+  function setUrlLookupStatusFilter(scope, nextFilter) {
+    const st = urlLookupState[scope];
+    if (!st) return;
+    st.statusFilter = st.statusFilter === nextFilter && nextFilter !== 'all' ? 'all' : nextFilter;
+    st.page = 1;
+    renderUrlListWorkspaceView(scope);
+  }
+
+  function toggleUrlLookupCollapse(scope, forceState) {
+    const st = urlLookupState[scope];
+    if (!st) return;
+    st.collapsed = typeof forceState === 'boolean' ? forceState : !st.collapsed;
+    renderUrlLookupPanel(scope);
+    if (!st.collapsed) {
+      const { textareaId } = getUrlLookupDomIds(scope);
+      setTimeout(() => document.getElementById(textareaId)?.focus(), 40);
+    }
+  }
+
+  function setUrlLookupSort(scope, colKey) {
+    const st = urlLookupState[scope];
+    if (!st) return;
+    if (st.sortBy === colKey) {
+      st.sortDir = st.sortDir === 'desc' ? 'asc' : 'desc';
+    } else {
+      st.sortBy = colKey;
+      const ascCols = new Set(['index', 'path', 'url', 'position', 'gscPosition']);
+      st.sortDir = ascCols.has(colKey) ? 'asc' : 'desc';
+    }
+    st.page = 1;
+    renderUrlListWorkspaceView(scope);
+  }
+
+  function goToUrlLookupPage(scope, pageNum) {
+    const st = urlLookupState[scope];
+    if (!st) return;
+    st.page = Math.max(1, Number(pageNum) || 1);
+    renderUrlListWorkspaceView(scope);
+  }
+
+  async function runUrlListLookup(scope, forceBypassCache = false) {
+    const st = urlLookupState[scope];
+    if (!st) return;
+    const { textareaId, wrapId } = getUrlLookupDomIds(scope);
+    const taEl = document.getElementById(textareaId);
+    if (taEl) {
+      st.rawText = taEl.value;
+    }
+    const rawText = String(st.rawText || '').trim();
+    if (!rawText) {
+      showToast('Vui lòng dán danh sách URL (mỗi dòng 1 link) hoặc nạp file .txt/.csv trước khi tra cứu.', 'error');
+      taEl?.focus();
+      return;
+    }
+    urlLookupState.lastSharedText = st.rawText;
+
+    let endpoint = '';
+    let reqBody = {};
+
+    if (scope === 'gsc') {
+      const combo = document.getElementById('selGscSiteUrl')?.value || gscState.selectedSiteCombo;
+      if (!combo || !combo.includes('||')) {
+        showToast('Vui lòng kết nối Gmail và chọn Website (GSC Property) trước khi tra cứu.', 'error');
+        return;
+      }
+      const [accountId, siteUrl] = combo.split('||');
+      const daysVal = document.getElementById('selGscDays')?.value || '28';
+      const isCustom = daysVal === 'custom';
+      endpoint = '/api/gsc/lookup-urls';
+      reqBody = {
+        accountId,
+        siteUrl,
+        urls: rawText,
+        days: isCustom ? 28 : Number(daysVal) || 28,
+        startDate: isCustom ? document.getElementById('inpGscStartDate')?.value || '' : '',
+        endDate: isCustom ? document.getElementById('inpGscEndDate')?.value || '' : '',
+        device: document.getElementById('selGscDevice')?.value || 'ALL',
+        comparePrevious: Boolean(document.getElementById('chkGscComparePrev')?.checked),
+        bypassCache: Boolean(forceBypassCache || document.getElementById('chkGscBypassCache')?.checked),
+      };
+    } else if (scope === 'ga4') {
+      const combo = document.getElementById('selGa4PropertyId')?.value || ga4State.selectedPropCombo;
+      if (!combo || !combo.includes('||')) {
+        showToast('Vui lòng kết nối Gmail và chọn GA4 Property trước khi tra cứu.', 'error');
+        return;
+      }
+      const [accountId, propertyId] = combo.split('||');
+      const daysVal = document.getElementById('selGa4Days')?.value || '28';
+      const isCustom = daysVal === 'custom';
+      endpoint = '/api/ga4/lookup-urls';
+      reqBody = {
+        accountId,
+        propertyId,
+        urls: rawText,
+        urlMode: st.urlMode || 'landing_page',
+        channelScope: document.getElementById('selGa4ChannelScope')?.value || 'organic',
+        preset: daysVal,
+        days: /^\d+$/.test(daysVal) ? Number(daysVal) : 28,
+        startDate: isCustom ? document.getElementById('inpGa4StartDate')?.value || '' : '',
+        endDate: isCustom ? document.getElementById('inpGa4EndDate')?.value || '' : '',
+        comparePrevious: Boolean(document.getElementById('chkGa4ComparePrev')?.checked),
+        bypassCache: Boolean(forceBypassCache || document.getElementById('chkGa4BypassCache')?.checked),
+      };
+    } else {
+      const { accountId, propertyId } = getActiveGa4PropPair();
+      if (!propertyId) {
+        showToast('Vui lòng kết nối Gmail và chọn GA4 Property ở thanh trên trước.', 'error');
+        return;
+      }
+      if (!(state.providers?.gsc?.totalSites > 0)) {
+        showToast('Hãy kết nối tài khoản Gmail bên mục Search Console (GSC) để ghép Toàn Phễu!', 'error');
+        return;
+      }
+      const daysVal = document.getElementById('selGa4Days')?.value || '28';
+      const isCustom = daysVal === 'custom';
+      endpoint = '/api/ga4/full-funnel/lookup-urls';
+      reqBody = {
+        accountId,
+        propertyId,
+        gscSiteCombo: ga4State.funnel.gscSiteCombo || ga4State.linkedGscCombo || '',
+        urls: rawText,
+        urlMode: st.urlMode || 'landing_page',
+        channelScope: st.channelScope || 'organic',
+        preset: daysVal,
+        days: /^\d+$/.test(daysVal) ? Number(daysVal) : 28,
+        startDate: isCustom ? document.getElementById('inpGa4StartDate')?.value || '' : '',
+        endDate: isCustom ? document.getElementById('inpGa4EndDate')?.value || '' : '',
+        comparePrevious: Boolean(document.getElementById('chkGa4ComparePrev')?.checked),
+        bypassCache: Boolean(forceBypassCache || document.getElementById('chkGa4BypassCache')?.checked),
+      };
+    }
+
+    st.loading = true;
+    renderUrlLookupPanel(scope);
+    const wrap = document.getElementById(wrapId);
+    wrap?.classList.add('is-loading');
+
+    try {
+      const t0 = performance.now();
+      const res = await apiFetch(endpoint, { method: 'POST', body: reqBody });
+      const roundtripMs = Math.round(performance.now() - t0);
+      if (res.providers) updateProviderBadges(res.providers);
+
+      const data = res.result;
+      data.clientRoundtripMs = roundtripMs;
+      st.result = data;
+      st.lastExecutedText = rawText;
+      st.isDraftingNew = false;
+      st.page = 1;
+      st.statusFilter = 'all';
+      st.sortBy = 'index';
+      st.sortDir = 'asc';
+      st.collapsed = true;
+
+      const sum = data.summary || {};
+      const matched = scope === 'full_funnel' ? (sum.totalUrls - (sum.bothZeroUrls || 0)) : (sum.matchedUrls || 0);
+      const zeroCnt = scope === 'full_funnel' ? (sum.bothZeroUrls || 0) : (sum.zeroUrls || 0);
+      showToast(
+        `Đã tra cứu ${fmtNum(sum.totalUrls || 0)} URL (${fmtNum(matched)} có dữ liệu • ${fmtNum(zeroCnt)} URL = 0)${data.fromCache ? ' ⚡ từ đệm' : ` trong ${(roundtripMs / 1000).toFixed(2)}s`}!`,
+        'success'
+      );
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      st.loading = false;
+      wrap?.classList.remove('is-loading');
+      renderUrlListWorkspaceView(scope);
+    }
+  }
+
+  function onToggleUrlLookupComparePrev(scope, checked) {
+    const targetId = scope === 'gsc' ? 'chkGscComparePrev' : 'chkGa4ComparePrev';
+    const chk = document.getElementById(targetId);
+    if (chk) chk.checked = Boolean(checked);
+  }
+
+  function renderUrlLookupPanel(scope) {
+    const st = urlLookupState[scope];
+    const { panelId, textareaId, fileId, countPillId } = getUrlLookupDomIds(scope);
+    const panel = document.getElementById(panelId);
+    if (!panel || !st) return;
+
+    panel.style.display = 'flex';
+    const res = st.result;
+    const sum = res?.summary || null;
+    const urlCount = countValidBulkUrlLines(st.rawText);
+
+    const statusPillsHtml = sum
+      ? (() => {
+          const total = sum.totalUrls || 0;
+          const hasCnt = scope === 'full_funnel' ? total - (sum.bothZeroUrls || 0) : sum.matchedUrls || 0;
+          const zeroCnt = scope === 'full_funnel' ? sum.bothZeroUrls || 0 : sum.zeroUrls || 0;
+          const sf = st.statusFilter;
+          return `
+            <div class="url-lookup-status-pills">
+              <span class="proj-stat-pill rank-filter-pill ${sf === 'all' ? 'active' : ''}" onclick="setUrlLookupStatusFilter('${scope}', 'all')">Tất cả: <b>${fmtNum(total)}</b></span>
+              <span class="proj-stat-pill rank-filter-pill ${sf === 'has_data' ? 'active' : ''}" style="color:var(--ok-text)" onclick="setUrlLookupStatusFilter('${scope}', 'has_data')">Có dữ liệu: <b>${fmtNum(hasCnt)}</b></span>
+              <span class="proj-stat-pill rank-filter-pill ${sf === 'zero' ? 'active' : ''}" style="color:var(--text-muted)" onclick="setUrlLookupStatusFilter('${scope}', 'zero')">0 truy cập: <b>${fmtNum(zeroCnt)}</b></span>
+            </div>
+          `;
+        })()
+      : '';
+
+    const speedBadgeHtml = res
+      ? `<span class="ga4-speed-badge" title="${res.ranges ? `Kỳ dữ liệu: ${fmtFullDateVi(res.ranges.startDate)} → ${fmtFullDateVi(res.ranges.endDate)}` : ''}">
+          ${res.fromCache ? `⚡ ${res.clientRoundtripMs ?? res.elapsedMs ?? 2}ms • Đệm 4h` : `⚡ ${((res.elapsedMs || res.clientRoundtripMs || 500) / 1000).toFixed(2)}s API`}
+          ${res.ranges ? ` • ${fmtFullDateVi(res.ranges.startDate)} → ${fmtFullDateVi(res.ranges.endDate)}` : ''}
+        </span>`
+      : '';
+
+    const modeSwitchHtml =
+      scope === 'ga4' || scope === 'full_funnel'
+        ? `
+          <div class="url-lookup-mode-seg" title="Chọn cách đo lưu lượng URL trên Google Analytics 4">
+            <button type="button" class="${st.urlMode !== 'page_path' ? 'active' : ''}" onclick="setUrlLookupMode('${scope}', 'landing_page')" data-tip="Đo theo Trang đích đầu phiên (Landing Page — chuẩn SEO đo phiên khách từ Google vào thẳng link này)">📄 Landing Page</button>
+            <button type="button" class="${st.urlMode === 'page_path' ? 'active' : ''}" onclick="setUrlLookupMode('${scope}', 'page_path')" data-tip="Đo theo Mọi trang được xem (Page Path — bao gồm cả khách đi từ trang khác sang URL này)">📑 Pages &amp; Screens</button>
+          </div>
+          ${
+            scope === 'full_funnel'
+              ? `<select class="url-lookup-scope-sel" onchange="setUrlLookupFunnelScope(this.value)" title="Phạm vi kênh GA4 khi ghép với GSC">
+                  <option value="organic" ${st.channelScope !== 'all' ? 'selected' : ''}>🔍 GA4: Organic Search</option>
+                  <option value="all" ${st.channelScope === 'all' ? 'selected' : ''}>🌐 GA4: All Channels</option>
+                </select>`
+              : ''
+          }
+        `
+        : '';
+
+    if (st.collapsed && res) {
+      panel.classList.add('is-collapsed');
+      panel.innerHTML = `
+        <div class="url-lookup-head">
+          <div class="url-lookup-head-left">
+            <span class="url-lookup-title">📋 Danh sách ${fmtNum(sum?.totalUrls || 0)} URL</span>
+            ${statusPillsHtml}
+            ${speedBadgeHtml}
+          </div>
+          <div class="url-lookup-head-right">
+            ${modeSwitchHtml}
+            <button type="button" class="btn-sm" ${st.loading ? 'disabled' : ''} onclick="startNewUrlLookupList('${scope}')" title="Mở ngay ô trống để dán và tra cứu một danh sách URL mới (bảng cũ vẫn giữ bên dưới cho đến khi bạn bấm Tra cứu)">＋ Tra List mới</button>
+            <button type="button" class="btn-sm btn-secondary" ${st.loading ? 'disabled' : ''} onclick="pasteUrlLookupFromClipboard('${scope}', true)" title="Đọc trực tiếp danh sách URL vừa copy trong Clipboard và chạy tra cứu ngay trong 1 chạm">📋 Dán &amp; Chạy ngay</button>
+            <button type="button" class="btn-sm btn-secondary" onclick="toggleUrlLookupCollapse('${scope}', false)" title="Mở lại danh sách URL hiện tại để thêm hoặc sửa link">✏️ Sửa List</button>
+            <button type="button" class="btn-sm btn-secondary" ${st.loading ? 'disabled' : ''} onclick="runUrlListLookup('${scope}', true)" title="Bỏ qua đệm 4 giờ, gọi trực tiếp mới 100% từ Google API">${st.loading ? '⏳ Đang tải...' : '↻ Tải mới API'}</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    panel.classList.remove('is-collapsed');
+    const scopeTitle = st.isDraftingNew
+      ? '✨ Nhập Danh sách URL mới để tra cứu (nhấn Ctrl + V rồi Ctrl + Enter)'
+      : scope === 'gsc'
+        ? '📋 Tra cứu hàng loạt URL trên Google Search Console (GSC)'
+        : scope === 'ga4'
+          ? '📋 Tra cứu hàng loạt URL trên Google Analytics 4 (GA4)'
+          : '📋 Tra cứu hàng loạt URL Toàn Phễu (GSC Clicks/Pos ⇄ GA4 Sessions/Views/Key Events)';
+
+    const placeholder =
+      'Dán danh sách URL cần tra cứu (mỗi dòng 1 URL đầy đủ hoặc đường dẫn /path — hỗ trợ copy trực tiếp cột từ Google Sheets / Excel • Ctrl + Enter chạy ngay)\nVD:\nhttps://example.com/danh-muc-san-pham\n/bai-viet-seo-mau';
+
+    const cmpChecked = Boolean(
+      document.getElementById(scope === 'gsc' ? 'chkGscComparePrev' : 'chkGa4ComparePrev')?.checked ?? true
+    );
+    const cmpTip =
+      scope === 'gsc'
+        ? 'Đối chiếu từng URL với khoảng thời gian cùng số ngày ngay liền trước đó (VD: 28 ngày này so với 28 ngày trước) để hiện huy hiệu tăng/giảm Δ Clicks (%) và Δ Position. Tắt đi sẽ tải nhanh gấp đôi khi tra danh sách rất dài.'
+        : scope === 'ga4'
+          ? 'Đối chiếu từng URL với khoảng thời gian cùng số ngày ngay liền trước đó (VD: Tháng trước so với Tháng trước nữa, hoặc 28 ngày này so với 28 ngày trước) để hiện huy hiệu tăng/giảm Δ Sessions (%). Tắt đi sẽ giảm số truy vấn API.'
+          : 'Đối chiếu song song từng URL trên cả GSC và GA4 với kỳ liền trước có cùng số ngày để hiện huy hiệu biến động Δ Clicks (%) và Δ Sessions (%). Tắt đi nếu chỉ cần xem nhanh số liệu kỳ hiện tại.';
+
+    panel.innerHTML = `
+      <div class="url-lookup-head">
+        <div class="url-lookup-head-left">
+          <span class="url-lookup-title">${scopeTitle}</span>
+          <span class="url-lookup-count-pill" id="${countPillId}">${fmtNum(urlCount)} URL</span>
+          ${!st.isDraftingNew ? speedBadgeHtml : ''}
+        </div>
+        <div class="url-lookup-head-right">
+          ${modeSwitchHtml}
+          <button type="button" class="btn-sm btn-secondary" onclick="pasteUrlLookupFromClipboard('${scope}', false)" title="Dán nhanh danh sách URL mới nhất từ Clipboard vào ô bên dưới">📋 Dán nhanh</button>
+          <input type="file" id="${fileId}" accept=".txt,.csv" style="display:none" onchange="onUrlLookupFileSelected('${scope}', this)" />
+          <button type="button" class="btn-sm btn-secondary" onclick="triggerUrlLookupFilePick('${scope}')" title="Nạp danh sách URL từ tệp .txt hoặc .csv">📂 Nạp .txt / .csv</button>
+          ${
+            res
+              ? st.isDraftingNew
+                ? `<button type="button" class="btn-sm btn-secondary" onclick="cancelDraftNewUrlLookup('${scope}')">↩ Hủy • Giữ List cũ</button>`
+                : `<button type="button" class="btn-sm btn-secondary" onclick="toggleUrlLookupCollapse('${scope}', true)">▲ Thu gọn</button>`
+              : ''
+          }
+        </div>
+      </div>
+
+      <textarea
+        id="${textareaId}"
+        class="url-lookup-textarea"
+        spellcheck="false"
+        placeholder="${esc(placeholder)}"
+        oninput="onUrlLookupTextareaInput('${scope}', this.value)"
+        onkeydown="onUrlLookupTextareaKeydown('${scope}', event)"
+      >${esc(st.rawText || '')}</textarea>
+
+      <div class="url-lookup-footer">
+        <div class="url-lookup-actions">
+          <button type="button" ${st.loading ? 'disabled' : ''} onclick="runUrlListLookup('${scope}', false)">
+            ${st.loading ? '⏳ Đang truy vấn Google API...' : '🚀 Tra cứu List URL'}
+          </button>
+          ${
+            res && !st.isDraftingNew
+              ? `<button type="button" class="btn-secondary" ${st.loading ? 'disabled' : ''} onclick="runUrlListLookup('${scope}', true)" title="Bỏ qua đệm 4 giờ để tải số liệu mới nhất">↻ Tải mới API</button>`
+              : ''
+          }
+          <button type="button" class="btn-secondary" onclick="clearUrlLookupInput('${scope}')">Xóa ô nhập</button>
+          <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12.5px;color:var(--text);" data-tip="${esc(cmpTip)}">
+            <input type="checkbox" ${cmpChecked ? 'checked' : ''} onchange="onToggleUrlLookupComparePrev('${scope}', this.checked)" style="width:auto" />
+            <span style="border-bottom:1px dotted var(--text-muted);">So sánh kỳ trước</span>
+          </label>
+        </div>
+        ${!st.isDraftingNew ? statusPillsHtml : ''}
+      </div>
+    `;
+  }
+
+  function getFilteredAndSortedUrlListRows(scope) {
+    const st = urlLookupState[scope];
+    const res = st?.result;
+    if (!res || !Array.isArray(res.rows)) return [];
+
+    const quickQ =
+      scope === 'gsc'
+        ? gscState.searchQuery
+        : scope === 'ga4'
+          ? ga4State.searchQuery
+          : String(ga4State.funnel.quickSearch || '').trim().toLowerCase();
+
+    let rows = res.rows.filter((r) => {
+      const hasAny = scope === 'full_funnel' ? Boolean(r.hasAnyData) : Boolean(r.hasData);
+      if (st.statusFilter === 'has_data' && !hasAny) return false;
+      if (st.statusFilter === 'zero' && hasAny) return false;
+      if (quickQ) {
+        const hay = `${r.inputUrl || ''} ${r.url || ''} ${r.fullUrl || ''} ${r.path || ''} ${r.pageTitle || ''}`.toLowerCase();
+        if (!hay.includes(quickQ)) return false;
+      }
+      return true;
+    });
+
+    const f = st.sortBy || 'index';
+    const dir = st.sortDir === 'asc' ? 1 : -1;
+    rows = rows.slice().sort((a, b) => {
+      if (f === 'index') return (Number(a.index || 0) - Number(b.index || 0)) * dir;
+      if (f === 'path' || f === 'url') {
+        return String(a[f] || a.path || '').localeCompare(String(b[f] || b.path || ''), 'vi') * dir;
+      }
+      if (f === 'position' || f === 'gscPosition') {
+        const pa = Number(a[f] || 0) > 0 ? Number(a[f]) : 9999;
+        const pb = Number(b[f] || 0) > 0 ? Number(b[f]) : 9999;
+        return (pa - pb) * dir;
+      }
+      return (Number(a[f] ?? -1) - Number(b[f] ?? -1)) * dir;
+    });
+
+    st.filteredRows = rows;
+    return rows;
+  }
+
+  function computeUrlListSubsetTotals(scope, rows) {
+    if (scope === 'gsc') {
+      let clicks = 0;
+      let prevClicks = 0;
+      let hasPrev = false;
+      let impressions = 0;
+      let weightedPos = 0;
+      let matched = 0;
+      for (const r of rows) {
+        if (r.hasData) matched++;
+        clicks += Number(r.clicks || 0);
+        if (r.prevClicks != null) {
+          hasPrev = true;
+          prevClicks += Number(r.prevClicks || 0);
+        }
+        const imp = Number(r.impressions || 0);
+        impressions += imp;
+        weightedPos += Number(r.position || 0) * imp;
+      }
+      return {
+        totalUrls: rows.length,
+        matchedUrls: matched,
+        clicks,
+        prevClicks: hasPrev ? prevClicks : null,
+        clicksDelta: hasPrev ? clicks - prevClicks : null,
+        clicksDeltaPct: hasPrev
+          ? prevClicks > 0
+            ? Math.round(((clicks - prevClicks) / prevClicks) * 100)
+            : clicks > 0
+              ? 100
+              : 0
+          : null,
+        impressions,
+        ctr: impressions > 0 ? roundSummary2((clicks / impressions) * 100) : 0,
+        avgPosition: impressions > 0 ? roundSummary1(weightedPos / impressions) : 0,
+      };
+    }
+
+    if (scope === 'ga4') {
+      let sessions = 0;
+      let prevSessions = 0;
+      let hasPrev = false;
+      let totalUsers = 0;
+      let views = 0;
+      let wEr = 0;
+      let wDur = 0;
+      let conversions = 0;
+      let revenue = 0;
+      let matched = 0;
+      for (const r of rows) {
+        if (r.hasData) matched++;
+        const s = Number(r.sessions || 0);
+        sessions += s;
+        if (r.prevSessions != null) {
+          hasPrev = true;
+          prevSessions += Number(r.prevSessions || 0);
+        }
+        totalUsers += Number(r.totalUsers || 0);
+        views += Number(r.views || 0);
+        wEr += Number(r.engagementRate || 0) * s;
+        wDur += Number(r.avgEngagementSec || 0) * s;
+        conversions += Number(r.conversions || 0);
+        revenue += Number(r.revenue || 0);
+      }
+      return {
+        totalUrls: rows.length,
+        matchedUrls: matched,
+        sessions,
+        prevSessions: hasPrev ? prevSessions : null,
+        sessionsDelta: hasPrev ? sessions - prevSessions : null,
+        sessionsDeltaPct: hasPrev
+          ? prevSessions > 0
+            ? Math.round(((sessions - prevSessions) / prevSessions) * 100)
+            : sessions > 0
+              ? 100
+              : 0
+          : null,
+        totalUsers,
+        views,
+        engagementRate: sessions > 0 ? roundSummary1(wEr / sessions) : 0,
+        avgEngagementSec: sessions > 0 ? Math.round(wDur / sessions) : 0,
+        conversions: roundSummary1(conversions),
+        convRate: sessions > 0 ? roundSummary2((conversions / sessions) * 100) : 0,
+        revenue: roundSummary2(revenue),
+      };
+    }
+
+    // Full-Funnel
+    let gscClicks = 0;
+    let gscPrevClicks = 0;
+    let hasGscPrev = false;
+    let gscImpressions = 0;
+    let wPos = 0;
+    let ga4Sessions = 0;
+    let ga4PrevSessions = 0;
+    let hasGa4Prev = false;
+    let ga4Users = 0;
+    let ga4Views = 0;
+    let wEr = 0;
+    let wDur = 0;
+    let conversions = 0;
+    let revenue = 0;
+    let matchedAny = 0;
+    for (const r of rows) {
+      if (r.hasAnyData) matchedAny++;
+      gscClicks += Number(r.gscClicks || 0);
+      if (r.gscPrevClicks != null) {
+        hasGscPrev = true;
+        gscPrevClicks += Number(r.gscPrevClicks || 0);
+      }
+      const imp = Number(r.gscImpressions || 0);
+      gscImpressions += imp;
+      wPos += Number(r.gscPosition || 0) * imp;
+
+      const s = Number(r.ga4Sessions || 0);
+      ga4Sessions += s;
+      if (r.ga4PrevSessions != null) {
+        hasGa4Prev = true;
+        ga4PrevSessions += Number(r.ga4PrevSessions || 0);
+      }
+      ga4Users += Number(r.ga4Users || 0);
+      ga4Views += Number(r.ga4Views || 0);
+      wEr += Number(r.engagementRate || 0) * s;
+      wDur += Number(r.avgEngagementSec || 0) * s;
+      conversions += Number(r.conversions || 0);
+      revenue += Number(r.revenue || 0);
+    }
+    return {
+      totalUrls: rows.length,
+      matchedAny,
+      gscClicks,
+      gscPrevClicks: hasGscPrev ? gscPrevClicks : null,
+      gscClicksDelta: hasGscPrev ? gscClicks - gscPrevClicks : null,
+      gscClicksDeltaPct: hasGscPrev
+        ? gscPrevClicks > 0
+          ? Math.round(((gscClicks - gscPrevClicks) / gscPrevClicks) * 100)
+          : gscClicks > 0
+            ? 100
+            : 0
+        : null,
+      gscImpressions,
+      gscCtr: gscImpressions > 0 ? roundSummary2((gscClicks / gscImpressions) * 100) : 0,
+      gscAvgPosition: gscImpressions > 0 ? roundSummary1(wPos / gscImpressions) : 0,
+      ga4Sessions,
+      ga4PrevSessions: hasGa4Prev ? ga4PrevSessions : null,
+      ga4SessionsDelta: hasGa4Prev ? ga4Sessions - ga4PrevSessions : null,
+      ga4SessionsDeltaPct: hasGa4Prev
+        ? ga4PrevSessions > 0
+          ? Math.round(((ga4Sessions - ga4PrevSessions) / ga4PrevSessions) * 100)
+          : ga4Sessions > 0
+            ? 100
+            : 0
+        : null,
+      ga4Users,
+      ga4Views,
+      clickToSessionPct: gscClicks > 0 ? roundSummary1((ga4Sessions / gscClicks) * 100) : null,
+      engagementRate: ga4Sessions > 0 ? roundSummary1(wEr / ga4Sessions) : 0,
+      avgEngagementSec: ga4Sessions > 0 ? Math.round(wDur / ga4Sessions) : 0,
+      conversions: roundSummary1(conversions),
+      convRate: ga4Sessions > 0 ? roundSummary2((conversions / ga4Sessions) * 100) : 0,
+      revenue: roundSummary2(revenue),
+    };
+  }
+
+  function renderUrlListWorkspaceView(scope) {
+    renderUrlLookupPanel(scope);
+    const st = urlLookupState[scope];
+    const { tableId, countId, pagId } = getUrlLookupDomIds(scope);
+    const container = document.getElementById(tableId);
+    const countEl = document.getElementById(countId);
+    const pagEl = document.getElementById(pagId);
+    if (!container || !st) return;
+
+    const res = st.result;
+    if (!res) {
+      if (countEl) countEl.textContent = '0 URL';
+      if (pagEl) pagEl.innerHTML = '';
+      container.innerHTML = `
+        <div class="empty-state" style="padding:36px 20px;">
+          <div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:6px;">
+            ${
+              scope === 'gsc'
+                ? '📋 Tra cứu hàng loạt URL trên Google Search Console'
+                : scope === 'ga4'
+                  ? '📋 Tra cứu hàng loạt URL trên Google Analytics 4'
+                  : '📋 Tra cứu hàng loạt URL Toàn Phễu (GSC × GA4)'
+            }
+          </div>
+          <div style="max-width:640px;margin:0 auto;">
+            Dán danh sách các liên kết website vào khung phía trên (hỗ trợ cả URL đầy đủ lẫn đường dẫn <code>/path</code>) rồi bấm <b>🚀 Tra cứu List URL</b> (hoặc nhấn <b>Ctrl + Enter</b>).<br/>
+            Kết quả giữ nguyên <b>đúng thứ tự #1 → #N</b>, hiển thị rõ cả những URL có <b>0 truy cập</b> và sẵn sàng <b>Copy dán thẳng Google Sheets / Xuất Excel</b>!
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    const rows = getFilteredAndSortedUrlListRows(scope);
+    const pageSize =
+      scope === 'gsc'
+        ? gscState.pageSize || 50
+        : scope === 'ga4'
+          ? ga4State.pageSize || 50
+          : ga4State.funnel.pageSize || 50;
+
+    const total = rows.length;
+    const allTotal = (res.rows || []).length;
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    if (st.page > totalPages) st.page = totalPages;
+    if (st.page < 1) st.page = 1;
+    const offset = (st.page - 1) * pageSize;
+    const slice = rows.slice(offset, offset + pageSize);
+
+    if (countEl) {
+      countEl.textContent = total < allTotal ? `${fmtNum(total)} / ${fmtNum(allTotal)} URL` : `${fmtNum(total)} URL`;
+    }
+
+    const arrow = (k) => (st.sortBy === k ? (st.sortDir === 'desc' ? ' ↓' : ' ↑') : '');
+    const agg = computeUrlListSubsetTotals(scope, rows);
+    const isFiltered = total < allTotal;
+    const pagFn =
+      scope === 'gsc'
+        ? 'goToGscUrlLookupPage'
+        : scope === 'ga4'
+          ? 'goToGa4UrlLookupPage'
+          : 'goToFunnelUrlLookupPage';
+
+    // --- GSC BULK URL TABLE ---
+    if (scope === 'gsc') {
+      const trs =
+        slice.length === 0
+          ? `<tr><td colspan="6" style="padding:26px;text-align:center;color:var(--text-muted);">Không có URL nào khớp bộ lọc hiện tại.</td></tr>`
+          : slice
+              .map((r) => {
+                const cleanUrl = cleanSerpTrackingUrl(r.url || r.inputUrl || '');
+                const { hostPart, pathPart } = formatReadableUrlParts(cleanUrl || r.path);
+                const encUrl = encodeURIComponent(cleanUrl || r.url || r.path);
+                const isZero = !r.hasData;
+                return `<tr class="${isZero ? 'url-lookup-zero-row' : ''}">
+                  <td style="width:46px;color:var(--text-muted);font-size:12px;font-variant-numeric:tabular-nums;">${r.index + 1}</td>
+                  <td style="max-width:480px;">
+                    <div class="rank-url-main-row">
+                      <a class="rank-url-link" href="${esc(cleanUrl)}" target="_blank" rel="noopener" title="${esc(cleanUrl)}">
+                        <span class="rank-url-host">${esc(hostPart)}</span><span class="rank-url-path">${esc(pathPart || r.path)}</span>
+                        <span class="rank-url-ext">↗</span>
+                      </a>
+                      <button type="button" class="kw-copy-btn url-copy-btn" onclick="copyAnalyticsText(event, '${encUrl}', this, 'URL')">${ICON_COPY_SVG}</button>
+                      ${isZero ? '<span class="url-zero-badge">0 truy cập</span>' : `<button type="button" class="mini-icon-btn" onclick="filterGscByPageUrl('${encUrl}')" title="Xem toàn bộ từ khóa đang kéo traffic cho URL này">🔍 Xem từ khóa</button>`}
+                    </div>
+                  </td>
+                  <td class="num">
+                    <div style="display:inline-flex;align-items:center;gap:6px;justify-content:flex-end;">
+                      ${res.comparePrevious && r.clicksDelta != null ? buildDeltaPillHtml(r.clicksDelta, r.clicksDeltaPct) : ''}
+                      <b style="color:${r.clicks > 0 ? 'var(--primary)' : 'var(--text-muted)'}">${fmtNum(r.clicks)}</b>
+                    </div>
+                  </td>
+                  <td class="num">${fmtNum(r.impressions)}</td>
+                  <td class="num">${r.impressions > 0 ? `${r.ctr}%` : '<span style="color:var(--text-muted)">0%</span>'}</td>
+                  <td class="num">
+                    <div style="display:inline-flex;align-items:center;gap:6px;justify-content:flex-end;">
+                      ${res.comparePrevious && r.positionDelta != null ? buildDeltaPillHtml(r.positionDelta, null, true) : ''}
+                      ${r.position > 0 ? `<b style="color:${r.position <= 5 ? 'var(--ok-text)' : r.position <= 12 ? 'var(--primary)' : 'var(--warn-text)'}">#${r.position}</b>` : '<span style="color:var(--text-muted)">—</span>'}
+                    </div>
+                  </td>
+                </tr>`;
+              })
+              .join('');
+
+      container.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th style="width:46px;cursor:pointer;" onclick="setUrlLookupSort('gsc', 'index')" data-tip="Số thứ tự gốc trong danh sách bạn dán (bấm để khôi phục thứ tự gốc #1 → #N)">#${arrow('index')}</th>
+              <th onclick="setUrlLookupSort('gsc', 'path')" data-tip="URL trang đích trong danh sách tra cứu (tự động gộp các biến thể www, trailing slash và ?srsltid)">URL Trang Đích (GSC)${arrow('path')}</th>
+              <th class="num" onclick="setUrlLookupSort('gsc', 'clicks')" data-tip="Tổng lượt nhấp chuột từ Google Search vào URL trong kỳ">Clicks${arrow('clicks')}</th>
+              <th class="num" onclick="setUrlLookupSort('gsc', 'impressions')" data-tip="Tổng số lần URL hiển thị trên kết quả tìm kiếm Google">Impressions${arrow('impressions')}</th>
+              <th class="num" onclick="setUrlLookupSort('gsc', 'ctr')" data-tip="Tỷ lệ nhấp = Clicks ÷ Impressions (%)">CTR${arrow('ctr')}</th>
+              <th class="num" onclick="setUrlLookupSort('gsc', 'position')" data-tip="Vị trí trung bình có trọng số Impressions của URL trên Google Search">Position${arrow('position')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="ga4-total-summary-row">
+              <td style="color:var(--primary);font-weight:800;">Σ</td>
+              <td>
+                <div class="ga4-tot-label-main">${isFiltered ? 'Tổng cộng (Đang lọc)' : 'Tổng cộng List URL (GSC)'}</div>
+                <div class="ga4-tot-sub">${fmtNum(agg.matchedUrls)} / ${fmtNum(agg.totalUrls)} URL có dữ liệu trong kỳ</div>
+              </td>
+              <td class="num">
+                <div class="ga4-tot-val" style="color:var(--primary)">${fmtNum(agg.clicks)}</div>
+                <div class="ga4-tot-sub">${res.comparePrevious && agg.clicksDeltaPct != null ? `${agg.clicksDelta >= 0 ? '+' : ''}${agg.clicksDeltaPct}% vs kỳ trước` : 'Tổng Clicks'}</div>
+              </td>
+              <td class="num"><div class="ga4-tot-val">${fmtNum(agg.impressions)}</div><div class="ga4-tot-sub">Tổng Imp.</div></td>
+              <td class="num"><div class="ga4-tot-val">${agg.ctr}%</div><div class="ga4-tot-sub">CTR TB</div></td>
+              <td class="num"><div class="ga4-tot-val" style="color:var(--warn-text)">${agg.avgPosition > 0 ? `#${agg.avgPosition}` : '—'}</div><div class="ga4-tot-sub">Vị trí TB</div></td>
+            </tr>
+            ${trs}
+          </tbody>
+        </table>
+      `;
+      renderAnalyticsPagination(pagId, total, st.page, pageSize, pagFn, 'URL');
+      return;
+    }
+
+    // --- GA4 BULK URL TABLE ---
+    if (scope === 'ga4') {
+      const hasRev = Boolean(res.hasAnyRevenue);
+      const colSpan = hasRev ? 9 : 8;
+      const trs =
+        slice.length === 0
+          ? `<tr><td colspan="${colSpan}" style="padding:26px;text-align:center;color:var(--text-muted);">Không có URL nào khớp bộ lọc hiện tại.</td></tr>`
+          : slice
+              .map((r) => {
+                const isZero = !r.hasData;
+                const enc = encodeURIComponent(r.inputUrl || r.path);
+                const er = Number(r.engagementRate || 0);
+                const erColor = er >= 60 ? 'var(--ok-text)' : er >= 45 ? 'var(--primary)' : 'var(--err-text)';
+                return `<tr class="${isZero ? 'url-lookup-zero-row' : ''}">
+                  <td style="width:46px;color:var(--text-muted);font-size:12px;font-variant-numeric:tabular-nums;">${r.index + 1}</td>
+                  <td style="max-width:430px;">
+                    <div style="display:flex;flex-direction:column;gap:2px;">
+                      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                        <span class="rank-url-path" style="font-size:12.8px;font-weight:600;max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(r.inputUrl || r.path)}">${esc(r.path)}</span>
+                        <button type="button" class="kw-copy-btn url-copy-btn" onclick="copyAnalyticsText(event, '${enc}', this, 'URL')">${ICON_COPY_SVG}</button>
+                        ${isZero ? '<span class="url-zero-badge">0 truy cập</span>' : ''}
+                      </div>
+                      ${r.pageTitle ? `<div style="font-size:11.2px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:390px;" title="${esc(r.pageTitle)}">${esc(r.pageTitle)}</div>` : ''}
+                    </div>
+                  </td>
+                  <td class="num">
+                    <div style="display:inline-flex;align-items:center;gap:6px;justify-content:flex-end;">
+                      ${res.comparePrevious && r.sessionsDelta != null ? buildDeltaPillHtml(r.sessionsDelta, r.sessionsDeltaPct) : ''}
+                      <b style="color:${r.sessions > 0 ? 'var(--primary)' : 'var(--text-muted)'}">${fmtNum(r.sessions)}</b>
+                    </div>
+                  </td>
+                  <td class="num"><b>${fmtNum(r.totalUsers)}</b></td>
+                  <td class="num">${fmtNum(r.views)}</td>
+                  <td class="num">
+                    ${
+                      r.sessions > 0
+                        ? `<div class="eng-bar-wrap" style="justify-content:flex-end;">
+                            <div class="eng-bar-track"><div class="eng-bar-fill" style="width:${Math.min(100, er)}%;background:${erColor}"></div></div>
+                            <b style="color:${erColor};min-width:40px;">${er}%</b>
+                          </div>`
+                        : '<span style="color:var(--text-muted)">—</span>'
+                    }
+                  </td>
+                  <td class="num" style="color:var(--text-secondary)">${r.sessions > 0 ? fmtDurationSec(r.avgEngagementSec) : '—'}</td>
+                  <td class="num">
+                    <b style="color:${r.conversions > 0 ? 'var(--ok-text)' : 'var(--text-muted)'}">${fmtNum(r.conversions)}</b>
+                    ${r.conversions > 0 ? `<div style="font-size:10.5px;color:var(--text-muted);">${r.convRate}%</div>` : ''}
+                  </td>
+                  ${hasRev ? `<td class="num"><b>${fmtNum(r.revenue)}</b></td>` : ''}
+                </tr>`;
+              })
+              .join('');
+
+      container.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th style="width:46px;cursor:pointer;" onclick="setUrlLookupSort('ga4', 'index')" data-tip="Số thứ tự gốc trong danh sách bạn dán (bấm để khôi phục thứ tự gốc #1 → #N)">#${arrow('index')}</th>
+              <th onclick="setUrlLookupSort('ga4', 'path')" data-tip="Đường dẫn URL chuẩn hóa đối chiếu trên GA4 (${res.urlMode === 'page_path' ? 'Pages & Screens / pagePath' : 'Landing Page'})">URL Trang (GA4 • ${res.urlMode === 'page_path' ? 'Page Path' : 'Landing Page'})${arrow('path')}</th>
+              <th class="num" onclick="setUrlLookupSort('ga4', 'sessions')" data-tip="Tổng số phiên truy cập (${res.channelScope === 'all' ? 'Mọi kênh' : 'Organic Search'})">Sessions${arrow('sessions')}</th>
+              <th class="num" onclick="setUrlLookupSort('ga4', 'totalUsers')" data-tip="Số người dùng truy cập URL này trong kỳ">Total Users${arrow('totalUsers')}</th>
+              <th class="num" onclick="setUrlLookupSort('ga4', 'views')" data-tip="Tổng lượt xem trang (screenPageViews) của URL trong kỳ">Views${arrow('views')}</th>
+              <th class="num" onclick="setUrlLookupSort('ga4', 'engagementRate')" data-tip="Tỷ lệ phiên tương tác trên trang (%)">Engagement Rate${arrow('engagementRate')}</th>
+              <th class="num" onclick="setUrlLookupSort('ga4', 'avgEngagementSec')" data-tip="Thời gian tương tác trung bình mỗi phiên">Avg. Time${arrow('avgEngagementSec')}</th>
+              <th class="num" onclick="setUrlLookupSort('ga4', 'conversions')" data-tip="Số sự kiện quan trọng / chuyển đổi (Key Events)">Key Events${arrow('conversions')}</th>
+              ${hasRev ? `<th class="num" onclick="setUrlLookupSort('ga4', 'revenue')" data-tip="Tổng doanh thu GA4">Revenue${arrow('revenue')}</th>` : ''}
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="ga4-total-summary-row">
+              <td style="color:var(--primary);font-weight:800;">Σ</td>
+              <td>
+                <div class="ga4-tot-label-main">${isFiltered ? 'Tổng cộng (Đang lọc)' : 'Tổng cộng List URL (GA4)'}</div>
+                <div class="ga4-tot-sub">${fmtNum(agg.matchedUrls)} / ${fmtNum(agg.totalUrls)} URL có dữ liệu • ${res.channelScope === 'all' ? 'All Channels' : 'Organic Search'}</div>
+              </td>
+              <td class="num">
+                <div class="ga4-tot-val" style="color:var(--primary)">${fmtNum(agg.sessions)}</div>
+                <div class="ga4-tot-sub">${res.comparePrevious && agg.sessionsDeltaPct != null ? `${agg.sessionsDelta >= 0 ? '+' : ''}${agg.sessionsDeltaPct}% vs kỳ trước` : 'Tổng Sessions'}</div>
+              </td>
+              <td class="num"><div class="ga4-tot-val">${fmtNum(agg.totalUsers)}</div><div class="ga4-tot-sub">Cộng từng URL</div></td>
+              <td class="num"><div class="ga4-tot-val">${fmtNum(agg.views)}</div><div class="ga4-tot-sub">Tổng Views</div></td>
+              <td class="num"><div class="ga4-tot-val">${agg.engagementRate}%</div><div class="ga4-tot-sub">Tương tác TB</div></td>
+              <td class="num"><div class="ga4-tot-val">${fmtDurationSec(agg.avgEngagementSec)}</div><div class="ga4-tot-sub">Thời gian TB</div></td>
+              <td class="num"><div class="ga4-tot-val" style="color:var(--ok-text)">${fmtNum(agg.conversions)}</div><div class="ga4-tot-sub">${agg.convRate}% CVR</div></td>
+              ${hasRev ? `<td class="num"><div class="ga4-tot-val">${fmtNum(agg.revenue)}</div><div class="ga4-tot-sub">Doanh thu</div></td>` : ''}
+            </tr>
+            ${trs}
+          </tbody>
+        </table>
+      `;
+      renderAnalyticsPagination(pagId, total, st.page, pageSize, pagFn, 'URL');
+      return;
+    }
+
+    // --- FULL-FUNNEL GSC × GA4 BULK URL TABLE ---
+    const hasRev = Boolean(res.hasAnyRevenue);
+    const colSpan = hasRev ? 13 : 12;
+    const trs =
+      slice.length === 0
+        ? `<tr><td colspan="${colSpan}" style="padding:26px;text-align:center;color:var(--text-muted);">Không có URL nào khớp bộ lọc hiện tại.</td></tr>`
+        : slice
+            .map((r) => {
+              const isZero = !r.hasAnyData;
+              const encUrl = encodeURIComponent(r.fullUrl || r.path);
+              const er = Number(r.engagementRate || 0);
+              const erColor = er >= 60 ? 'var(--ok-text)' : er >= 45 ? 'var(--primary)' : 'var(--err-text)';
+              const matchPctHtml =
+                r.clickToSessionPct != null
+                  ? `<span style="font-size:11.5px;font-weight:600;color:${r.clickToSessionPct < 50 ? 'var(--warn-text)' : 'var(--text-secondary)'};">${r.clickToSessionPct}%</span>`
+                  : '<span style="color:var(--text-muted)">—</span>';
+
+              return `<tr class="${isZero ? 'url-lookup-zero-row' : ''}">
+                <td style="width:46px;color:var(--text-muted);font-size:12px;font-variant-numeric:tabular-nums;">${r.index + 1}</td>
+                <td style="max-width:380px;">
+                  <div style="display:flex;flex-direction:column;gap:2px;">
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                      <a href="${esc(r.fullUrl || r.path)}" target="_blank" rel="noopener" style="font-weight:650;color:${isZero ? 'var(--text-muted)' : 'var(--text)'};text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:275px;" title="${esc(r.fullUrl || r.path)}">${esc(r.path)}</a>
+                      <button type="button" class="kw-copy-btn" onclick="copyAnalyticsText(event, '${encUrl}', this, 'URL')">${ICON_COPY_SVG}</button>
+                      ${
+                        r.hasGsc
+                          ? `<button type="button" class="mini-icon-btn" style="height:22px;padding:0 6px;font-size:10.8px;" onclick="jumpFromFunnelUrlToGscQueries('${encUrl}')" title="Xem toàn bộ từ khóa GSC của URL này">🔍 Từ khóa</button>`
+                          : ''
+                      }
+                      ${isZero ? '<span class="url-zero-badge">0 truy cập</span>' : ''}
+                    </div>
+                    ${r.pageTitle ? `<div style="font-size:11.2px;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(r.pageTitle)}">${esc(r.pageTitle)}</div>` : ''}
+                  </div>
+                </td>
+                <td class="num">${r.gscPosition > 0 ? `<b style="color:${r.gscPosition <= 5 ? 'var(--ok-text)' : r.gscPosition <= 12 ? 'var(--primary)' : 'var(--warn-text)'}">#${r.gscPosition}</b>` : '<span style="color:var(--text-muted)">—</span>'}</td>
+                <td class="num" style="color:var(--text-secondary)">${fmtNum(r.gscImpressions)}</td>
+                <td class="num">
+                  <b style="color:${r.gscClicks > 0 ? 'var(--primary)' : 'var(--text-muted)'}">${fmtNum(r.gscClicks)}</b>
+                  ${res.comparePrevious && r.gscClicksDeltaPct != null && (r.gscClicks > 0 || r.gscPrevClicks > 0) ? `<div style="margin-top:2px;">${buildDeltaPillHtml(r.gscClicksDelta, r.gscClicksDeltaPct)}</div>` : ''}
+                </td>
+                <td class="num">${r.gscImpressions > 0 ? `${r.gscCtr}%` : '<span style="color:var(--text-muted)">0%</span>'}</td>
+                <td class="num">
+                  <b style="color:${r.ga4Sessions > 0 ? 'var(--text)' : 'var(--text-muted)'}">${fmtNum(r.ga4Sessions)}</b>
+                  ${res.comparePrevious && r.ga4SessionsDeltaPct != null && (r.ga4Sessions > 0 || r.ga4PrevSessions > 0) ? `<div style="margin-top:2px;">${buildDeltaPillHtml(r.ga4SessionsDelta, r.ga4SessionsDeltaPct)}</div>` : ''}
+                </td>
+                <td class="num">${matchPctHtml}</td>
+                <td class="num">${fmtNum(r.ga4Views)}</td>
+                <td class="num">
+                  ${
+                    r.ga4Sessions > 0
+                      ? `<div class="eng-bar-wrap" style="justify-content:flex-end;">
+                          <div class="eng-bar-track"><div class="eng-bar-fill" style="width:${Math.min(100, er)}%;background:${erColor}"></div></div>
+                          <b style="color:${erColor};min-width:40px;">${er}%</b>
+                        </div>`
+                      : '<span style="color:var(--text-muted)">—</span>'
+                  }
+                </td>
+                <td class="num" style="color:var(--text-secondary)">${r.ga4Sessions > 0 ? fmtDurationSec(r.avgEngagementSec) : '—'}</td>
+                <td class="num">
+                  <b style="color:${r.conversions > 0 ? 'var(--ok-text)' : 'var(--text-muted)'}">${fmtNum(r.conversions)}</b>
+                  ${r.conversions > 0 ? `<div style="font-size:10.5px;color:var(--text-muted);">${r.convRate}%</div>` : ''}
+                </td>
+                ${hasRev ? `<td class="num"><b>${fmtNum(r.revenue)}</b></td>` : ''}
+              </tr>`;
+            })
+            .join('');
+
+    container.innerHTML = `
+      <table>
+        <thead>
+          <tr>
+            <th style="width:46px;cursor:pointer;" onclick="setUrlLookupSort('full_funnel', 'index')" data-tip="Số thứ tự gốc trong danh sách bạn dán (bấm để khôi phục #1 → #N)">#${arrow('index')}</th>
+            <th onclick="setUrlLookupSort('full_funnel', 'path')" data-tip="Đường dẫn URL ghép song song GSC &amp; GA4 trong cùng 1 khoảng thời gian">URL Trang (GSC ⇄ GA4)${arrow('path')}</th>
+            <th class="num" onclick="setUrlLookupSort('full_funnel', 'gscPosition')" data-tip="Vị trí trung bình trên Google Search Console">GSC Pos${arrow('gscPosition')}</th>
+            <th class="num" onclick="setUrlLookupSort('full_funnel', 'gscImpressions')" data-tip="Lượt hiển thị trên Google Search Console">GSC Imp.${arrow('gscImpressions')}</th>
+            <th class="num" onclick="setUrlLookupSort('full_funnel', 'gscClicks')" data-tip="Lượt nhấp trên Google Search Console">GSC Clicks${arrow('gscClicks')}</th>
+            <th class="num" onclick="setUrlLookupSort('full_funnel', 'gscCtr')" data-tip="Tỷ lệ nhấp CTR trên GSC (%)">CTR${arrow('gscCtr')}</th>
+            <th class="num" onclick="setUrlLookupSort('full_funnel', 'ga4Sessions')" data-tip="Số phiên truy cập trên GA4 (${res.channelScope === 'all' ? 'All Channels' : 'Organic Search'})">GA4 Sessions${arrow('ga4Sessions')}</th>
+            <th class="num" onclick="setUrlLookupSort('full_funnel', 'clickToSessionPct')" data-tip="Tỷ lệ khớp GA4 Sessions ÷ GSC Clicks (%)">Click→Sess${arrow('clickToSessionPct')}</th>
+            <th class="num" onclick="setUrlLookupSort('full_funnel', 'ga4Views')" data-tip="Tổng lượt xem trang (Views) trên GA4">Views${arrow('ga4Views')}</th>
+            <th class="num" onclick="setUrlLookupSort('full_funnel', 'engagementRate')" data-tip="Tỷ lệ tương tác trên GA4 (%)">Eng. Rate${arrow('engagementRate')}</th>
+            <th class="num" onclick="setUrlLookupSort('full_funnel', 'avgEngagementSec')" data-tip="Thời gian tương tác TB trên GA4">Avg. Time${arrow('avgEngagementSec')}</th>
+            <th class="num" onclick="setUrlLookupSort('full_funnel', 'conversions')" data-tip="Số sự kiện quan trọng / chuyển đổi (Key Events) trên GA4">Key Events${arrow('conversions')}</th>
+            ${hasRev ? `<th class="num" onclick="setUrlLookupSort('full_funnel', 'revenue')" data-tip="Doanh thu GA4">Revenue${arrow('revenue')}</th>` : ''}
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="ga4-total-summary-row">
+            <td style="color:var(--primary);font-weight:800;">Σ</td>
+            <td>
+              <div class="ga4-tot-label-main">${isFiltered ? 'Tổng cộng (Đang lọc)' : 'Tổng cộng List URL (GSC × GA4)'}</div>
+              <div class="ga4-tot-sub">${fmtNum(agg.matchedAny)} / ${fmtNum(agg.totalUrls)} URL có dữ liệu</div>
+            </td>
+            <td class="num"><div class="ga4-tot-val" style="color:var(--warn-text)">${agg.gscAvgPosition > 0 ? `#${agg.gscAvgPosition}` : '—'}</div><div class="ga4-tot-sub">Pos TB</div></td>
+            <td class="num"><div class="ga4-tot-val">${fmtNum(agg.gscImpressions)}</div><div class="ga4-tot-sub">GSC Imp.</div></td>
+            <td class="num"><div class="ga4-tot-val" style="color:var(--primary)">${fmtNum(agg.gscClicks)}</div><div class="ga4-tot-sub">GSC Clicks</div></td>
+            <td class="num"><div class="ga4-tot-val">${agg.gscCtr}%</div><div class="ga4-tot-sub">CTR TB</div></td>
+            <td class="num"><div class="ga4-tot-val">${fmtNum(agg.ga4Sessions)}</div><div class="ga4-tot-sub">GA4 Sessions</div></td>
+            <td class="num"><div class="ga4-tot-val">${agg.clickToSessionPct != null ? `${agg.clickToSessionPct}%` : '—'}</div><div class="ga4-tot-sub">Tỷ lệ khớp</div></td>
+            <td class="num"><div class="ga4-tot-val">${fmtNum(agg.ga4Views)}</div><div class="ga4-tot-sub">GA4 Views</div></td>
+            <td class="num"><div class="ga4-tot-val">${agg.engagementRate}%</div><div class="ga4-tot-sub">ER TB</div></td>
+            <td class="num"><div class="ga4-tot-val">${fmtDurationSec(agg.avgEngagementSec)}</div><div class="ga4-tot-sub">Time TB</div></td>
+            <td class="num"><div class="ga4-tot-val" style="color:var(--ok-text)">${fmtNum(agg.conversions)}</div><div class="ga4-tot-sub">${agg.convRate}% CVR</div></td>
+            ${hasRev ? `<td class="num"><div class="ga4-tot-val">${fmtNum(agg.revenue)}</div><div class="ga4-tot-sub">Doanh thu</div></td>` : ''}
+          </tr>
+          ${trs}
+        </tbody>
+      </table>
+    `;
+    renderAnalyticsPagination(pagId, total, st.page, pageSize, pagFn, 'URL');
+  }
+
+  function goToGscUrlLookupPage(p) {
+    goToUrlLookupPage('gsc', p);
+  }
+  function goToGa4UrlLookupPage(p) {
+    goToUrlLookupPage('ga4', p);
+  }
+  function goToFunnelUrlLookupPage(p) {
+    goToUrlLookupPage('full_funnel', p);
+  }
+
+  function buildUrlListExportPayload(scope) {
+    const st = urlLookupState[scope];
+    const res = st?.result;
+    if (!res) return null;
+    const rows = getFilteredAndSortedUrlListRows(scope);
+    const agg = computeUrlListSubsetTotals(scope, rows);
+    const cmp = Boolean(res.comparePrevious);
+    const rangeStr = res.ranges ? `${res.ranges.startDate} → ${res.ranges.endDate}` : '';
+
+    if (scope === 'gsc') {
+      const headers = [
+        '#',
+        'URL',
+        'Clicks',
+        ...(cmp ? ['Previous Clicks', 'Δ Clicks (%)'] : []),
+        'Impressions',
+        'CTR (%)',
+        'Position',
+        ...(cmp ? ['Δ Position'] : []),
+        'Status',
+      ];
+      const totalsRow = [
+        '',
+        'Tổng cộng',
+        agg.clicks,
+        ...(cmp ? [agg.prevClicks ?? '', agg.clicksDeltaPct ?? ''] : []),
+        agg.impressions,
+        agg.ctr,
+        agg.avgPosition || '',
+        ...(cmp ? [''] : []),
+        `${agg.matchedUrls}/${agg.totalUrls} có dữ liệu`,
+      ];
+      const dataRows = rows.map((r) => [
+        r.index + 1,
+        r.url || r.inputUrl || r.path,
+        Number(r.clicks || 0),
+        ...(cmp ? [r.prevClicks != null ? Number(r.prevClicks) : 0, r.clicksDeltaPct != null ? Number(r.clicksDeltaPct) : 0] : []),
+        Number(r.impressions || 0),
+        Number(r.ctr || 0),
+        r.position > 0 ? Number(r.position) : '',
+        ...(cmp ? [r.positionDelta != null ? Number(r.positionDelta) : ''] : []),
+        r.hasData ? 'Có dữ liệu' : '0 truy cập',
+      ]);
+      return {
+        reportTitle: 'GSC Tra cuu List URL',
+        fileSlug: `GSC-List-URL-${buildAsciiFileSlug(res.cleanDomain || res.siteUrl || 'site')}`,
+        headers,
+        totalsRow,
+        dataRows,
+        rows2D: [headers, totalsRow, ...dataRows],
+        metaRows: [
+          ['Website (GSC)', res.siteUrl || ''],
+          ['Kỳ dữ liệu', rangeStr],
+          ['Thiết bị', res.device || 'ALL'],
+          ['Tổng số URL tra cứu', agg.totalUrls],
+          ['URL có dữ liệu / 0 truy cập', `${agg.matchedUrls} / ${agg.totalUrls - agg.matchedUrls}`],
+        ],
+      };
+    }
+
+    if (scope === 'ga4') {
+      const hasRev = Boolean(res.hasAnyRevenue);
+      const headers = [
+        '#',
+        'URL Path',
+        'Page Title',
+        'Sessions',
+        ...(cmp ? ['Previous Sessions', 'Δ Sessions (%)'] : []),
+        'Total Users',
+        'Views',
+        'Engagement Rate (%)',
+        'Avg. Engagement Time (sec)',
+        'Key Events',
+        'Key Event Rate (%)',
+        ...(hasRev ? ['Total Revenue'] : []),
+        'Status',
+      ];
+      const totalsRow = [
+        '',
+        'Tổng cộng',
+        '',
+        agg.sessions,
+        ...(cmp ? [agg.prevSessions ?? '', agg.sessionsDeltaPct ?? ''] : []),
+        agg.totalUsers,
+        agg.views,
+        agg.engagementRate,
+        agg.avgEngagementSec,
+        agg.conversions,
+        agg.convRate,
+        ...(hasRev ? [agg.revenue] : []),
+        `${agg.matchedUrls}/${agg.totalUrls} có dữ liệu`,
+      ];
+      const dataRows = rows.map((r) => [
+        r.index + 1,
+        r.path || r.inputUrl || '/',
+        r.pageTitle || '',
+        Number(r.sessions || 0),
+        ...(cmp ? [r.prevSessions != null ? Number(r.prevSessions) : 0, r.sessionsDeltaPct != null ? Number(r.sessionsDeltaPct) : 0] : []),
+        Number(r.totalUsers || 0),
+        Number(r.views || 0),
+        Number(r.engagementRate || 0),
+        Number(r.avgEngagementSec || 0),
+        Number(r.conversions || 0),
+        Number(r.convRate || 0),
+        ...(hasRev ? [Number(r.revenue || 0)] : []),
+        r.hasData ? 'Có dữ liệu' : '0 truy cập',
+      ]);
+      return {
+        reportTitle: 'GA4 Tra cuu List URL',
+        fileSlug: `GA4-List-URL-${buildAsciiFileSlug(res.propertyName || res.propertyId || 'ga4')}`,
+        headers,
+        totalsRow,
+        dataRows,
+        rows2D: [headers, totalsRow, ...dataRows],
+        metaRows: [
+          ['GA4 Property', `${res.propertyName || ''} (${res.propertyId || ''})`],
+          ['Kỳ dữ liệu', rangeStr],
+          ['Chế độ URL', res.urlMode === 'page_path' ? 'Pages & Screens (pagePath)' : 'Landing Page'],
+          ['Phạm vi kênh', res.channelScope === 'all' ? 'All Channels' : 'Organic Search'],
+          ['Tổng số URL tra cứu', agg.totalUrls],
+        ],
+      };
+    }
+
+    // Full-Funnel
+    const hasRev = Boolean(res.hasAnyRevenue);
+    const headers = [
+      '#',
+      'URL',
+      'Page Title',
+      'GSC Position',
+      'GSC Impressions',
+      'GSC Clicks',
+      ...(cmp ? ['GSC Δ Clicks (%)'] : []),
+      'GSC CTR (%)',
+      'GA4 Sessions',
+      ...(cmp ? ['GA4 Δ Sessions (%)'] : []),
+      'Click->Session (%)',
+      'GA4 Users',
+      'GA4 Views',
+      'Engagement Rate (%)',
+      'Avg. Engagement Time (sec)',
+      'Key Events',
+      'Key Event Rate (%)',
+      ...(hasRev ? ['Total Revenue'] : []),
+      'Status',
+    ];
+    const totalsRow = [
+      '',
+      'Tổng cộng',
+      '',
+      agg.gscAvgPosition || '',
+      agg.gscImpressions,
+      agg.gscClicks,
+      ...(cmp ? [agg.gscClicksDeltaPct ?? ''] : []),
+      agg.gscCtr,
+      agg.ga4Sessions,
+      ...(cmp ? [agg.ga4SessionsDeltaPct ?? ''] : []),
+      agg.clickToSessionPct != null ? agg.clickToSessionPct : '',
+      agg.ga4Users,
+      agg.ga4Views,
+      agg.engagementRate,
+      agg.avgEngagementSec,
+      agg.conversions,
+      agg.convRate,
+      ...(hasRev ? [agg.revenue] : []),
+      `${agg.matchedAny}/${agg.totalUrls} có dữ liệu`,
+    ];
+    const dataRows = rows.map((r) => [
+      r.index + 1,
+      r.fullUrl || r.path,
+      r.pageTitle || '',
+      r.gscPosition > 0 ? Number(r.gscPosition) : '',
+      Number(r.gscImpressions || 0),
+      Number(r.gscClicks || 0),
+      ...(cmp ? [r.gscClicksDeltaPct != null ? Number(r.gscClicksDeltaPct) : 0] : []),
+      Number(r.gscCtr || 0),
+      Number(r.ga4Sessions || 0),
+      ...(cmp ? [r.ga4SessionsDeltaPct != null ? Number(r.ga4SessionsDeltaPct) : 0] : []),
+      r.clickToSessionPct != null ? Number(r.clickToSessionPct) : '',
+      Number(r.ga4Users || 0),
+      Number(r.ga4Views || 0),
+      Number(r.engagementRate || 0),
+      Number(r.avgEngagementSec || 0),
+      Number(r.conversions || 0),
+      Number(r.convRate || 0),
+      ...(hasRev ? [Number(r.revenue || 0)] : []),
+      r.hasAnyData ? 'Có dữ liệu' : '0 truy cập',
+    ]);
+    return {
+      reportTitle: 'GSC x GA4 Tra cuu List URL',
+      fileSlug: `Full-Funnel-List-URL-${buildAsciiFileSlug(res.gscCleanDomain || res.propertyName || 'site')}`,
+      headers,
+      totalsRow,
+      dataRows,
+      rows2D: [headers, totalsRow, ...dataRows],
+      metaRows: [
+        ['GSC Property', res.gscSiteUrl || ''],
+        ['GA4 Property', `${res.propertyName || ''} (${res.propertyId || ''})`],
+        ['Kỳ dữ liệu (Đồng bộ)', rangeStr],
+        ['Chế độ GA4', `${res.urlMode === 'page_path' ? 'Pages & Screens' : 'Landing Page'} • ${res.channelScope === 'all' ? 'All Channels' : 'Organic Search'}`],
+        ['Tổng số URL tra cứu', agg.totalUrls],
+      ],
+    };
+  }
+
+  async function copyUrlListForGoogleSheets(scope) {
+    const exp = buildUrlListExportPayload(scope);
+    if (!exp || exp.dataRows.length === 0) {
+      showToast('Hãy dán danh sách URL và bấm "🚀 Tra cứu List URL" trước khi sao chép.', 'error');
+      return;
+    }
+    await (copyRows2DForGoogleSheets
+      ? copyRows2DForGoogleSheets(exp.rows2D)
+      : copyTextToClipboard(exp.rows2D.map((r) => r.join('\t')).join('\r\n')));
+    showToast(
+      `📋 Đã copy ${fmtNum(exp.dataRows.length)} URL (kèm dòng Tổng cộng) — Sang Google Sheets bấm Ctrl + V để dán ngay!`,
+      'success'
+    );
+  }
+
+  async function exportUrlListExcel(scope) {
+    const exp = buildUrlListExportPayload(scope);
+    if (!exp || exp.dataRows.length === 0) {
+      showToast('Hãy dán danh sách URL và bấm "🚀 Tra cứu List URL" trước khi xuất file Excel.', 'error');
+      return;
+    }
+    const dateTag = new Date().toISOString().slice(0, 10);
+    const fileName = `${exp.fileSlug}-${dateTag}.xlsx`;
+    const resp = await fetch('/api/export/xlsx', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fileName,
+        workspaceMode: 'url_list',
+        reportTitle: exp.reportTitle,
+        headers: exp.headers,
+        totalsRow: exp.totalsRow,
+        rows2D: exp.dataRows,
+        metaRows: exp.metaRows,
+      }),
+    });
+    if (!resp.ok) throw new Error(`Lỗi xuất Excel List URL (HTTP ${resp.status})`);
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    showToast(`Đã xuất ${fmtNum(exp.dataRows.length)} URL ra file Excel dữ liệu thô (.xlsx)!`, 'success');
+  }
+
+  function exportUrlListCsv(scope) {
+    const exp = buildUrlListExportPayload(scope);
+    if (!exp || exp.dataRows.length === 0) {
+      showToast('Chưa có kết quả Tra cứu List URL để xuất CSV.', 'error');
+      return;
+    }
+    const escCsv = (v) => {
+      const s = String(v ?? '');
+      return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const lines = exp.rows2D.map((row) => row.map(escCsv).join(','));
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${exp.fileSlug}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    showToast(`Đã xuất ${fmtNum(exp.dataRows.length)} URL ra file CSV thuần!`, 'success');
+  }
+
   Object.assign(window, {
     enterGscWorkspace,
     onChangeGscSiteSelect,
@@ -8679,6 +10476,27 @@
     getAnalyticsSnapshotForAi,
     rerenderActiveAnalyticsCharts,
     lookupLiveClientGscQuery,
+
+    onUrlLookupTextareaInput,
+    onUrlLookupTextareaKeydown,
+    clearUrlLookupInput,
+    triggerUrlLookupFilePick,
+    onUrlLookupFileSelected,
+    setUrlLookupMode,
+    setUrlLookupFunnelScope,
+    setUrlLookupStatusFilter,
+    toggleUrlLookupCollapse,
+    runUrlListLookup,
+    setUrlLookupSort,
+    goToGscUrlLookupPage,
+    goToGa4UrlLookupPage,
+    goToFunnelUrlLookupPage,
+    switchGscTopMode,
+    switchGa4TopMode,
+    onToggleUrlLookupComparePrev,
+    startNewUrlLookupList,
+    cancelDraftNewUrlLookup,
+    pasteUrlLookupFromClipboard,
   });
 
   // Instant floating Vietnamese tooltip for English GSC & GA4 columns/metrics ([data-tip])

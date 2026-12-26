@@ -1,7 +1,14 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PUBLIC_DIR, readEnv, updateEnv, saveTokens, resolveOAuthClientCredentials } from './config.mjs';
+import {
+  PUBLIC_DIR,
+  TEAM_DATA_DIR,
+  readEnv,
+  updateEnv,
+  saveTokens,
+  resolveOAuthClientCredentials,
+} from './config.mjs';
 import { openBrowser, probeExistingApp } from './browser-launcher.mjs';
 import {
   getStorageInfo,
@@ -32,6 +39,14 @@ import {
   upsertGeminiAccount,
   setPrimaryGeminiAccount,
   deleteGeminiAccount,
+  getYouTubeAccountById,
+  upsertYouTubeAccount,
+  setPrimaryYouTubeAccount,
+  deleteYouTubeAccount,
+  getSerpApiAccountById,
+  upsertSerpApiAccount,
+  setPrimarySerpApiAccount,
+  deleteSerpApiAccount,
   listGoogleOAuthAccounts,
   upsertGoogleOAuthAccount,
   setPrimaryGoogleOAuthAccount,
@@ -50,8 +65,54 @@ import {
   saveAnalyticsSnapshot,
   renameAnalyticsSnapshot,
   deleteAnalyticsSnapshot,
+  listYouTubeHistory,
+  getYouTubeHistoryEntry,
+  findMatchingYouTubeHistoryEntry,
+  saveYouTubeHistoryEntry,
+  updateYouTubeHistoryPayload,
+  deleteYouTubeHistoryEntry,
+  clearYouTubeHistory,
+  countAppUsers,
+  listAppUsers,
+  getAppUserById,
+  createAppUser,
+  updateAppUser,
+  deleteAppUser,
   closeDatabase,
 } from './db.mjs';
+import {
+  getTeamStorageInfo,
+  revokeAllSessionsForUser,
+  recordUserUsage,
+  getUserTodayUsage,
+  getAllUsersUsageSummary,
+  listTeamSearchHistory,
+  getTeamSearchHistoryEntry,
+  findMatchingTeamSearchHistoryEntry,
+  saveTeamSearchHistoryEntry,
+  updateTeamSearchHistoryItems,
+  deleteTeamSearchHistoryEntry,
+  clearTeamSearchHistory,
+  listTeamYouTubeHistory,
+  getTeamYouTubeHistoryEntry,
+  findMatchingTeamYouTubeHistoryEntry,
+  saveTeamYouTubeHistoryEntry,
+  updateTeamYouTubeHistoryPayload,
+  deleteTeamYouTubeHistoryEntry,
+  clearTeamYouTubeHistory,
+  listTeamAiChatThreads,
+  getTeamAiChatThread,
+  saveTeamAiChatThread,
+  deleteTeamAiChatThread,
+  listTeamOAuthAccounts,
+  getTeamOAuthAccountById,
+  upsertTeamOAuthAccount,
+  setPrimaryTeamOAuthAccount,
+  deleteTeamOAuthAccount,
+  deleteAllTeamOAuthAccountsForUser,
+  getTeamOAuthCountsByUser,
+  closeTeamDatabase,
+} from './team-db.mjs';
 import {
   getGoogleAdsStatus,
   listGoogleAdsAccounts,
@@ -90,11 +151,13 @@ import {
 import { generateSeoExcelBuffer } from './exporter/xlsx-exporter.mjs';
 import {
   GSC_OAUTH_SCOPES,
+  isTeamOAuthAccountId,
   fetchGoogleAccountEmail,
   getGscStatus,
   syncGscAccountSites,
   analyzeGscSitePerformance,
   analyzeGscSinglePageQueries,
+  lookupGscUrlList,
   attachCachedGscOrganicMetrics,
 } from './providers/google-gsc.mjs';
 import {
@@ -102,6 +165,33 @@ import {
   getTrendsBigQueryStatus,
   runTrendsBigQueryVerificationProbe,
 } from './providers/google-trends.mjs';
+import {
+  getYouTubeApiStatus,
+  getYouTubePoolOverview,
+  syncPrimaryYouTubeKeyToEnv,
+  verifyAndSyncYouTubeKey,
+  scanAllYouTubeAccounts,
+  testAndSaveYouTubeApiKey,
+  discoverYouTubeKeywords,
+  analyzeYouTubeKeywordSerp,
+  analyzeYouTubeChannelOutliers,
+} from './providers/youtube-keywords.mjs';
+import {
+  YT_ANALYTICS_OAUTH_SCOPES,
+  getYouTubeAnalyticsStatus,
+  syncYouTubeOwnedChannels,
+  analyzeOwnYouTubeChannel,
+  fetchOwnVideoSearchTerms,
+} from './providers/youtube-analytics.mjs';
+import {
+  getSerpApiStatus,
+  getSerpApiPoolOverview,
+  syncPrimarySerpApiKeyToEnv,
+  verifyAndSyncSerpApiKey,
+  scanAllSerpApiAccounts,
+  searchAdsTransparency,
+  fetchAdCreativeDetails,
+} from './providers/serpapi-ads-transparency.mjs';
 import {
   GA4_OAUTH_SCOPES,
   getGa4Status,
@@ -114,6 +204,8 @@ import {
   analyzeFullFunnelGscGa4,
   runFullFunnelWeeklyAiAudit,
   buildProjectAnalyticsOverlay,
+  lookupGa4UrlList,
+  lookupFullFunnelUrlList,
 } from './providers/google-ga4.mjs';
 import {
   extractCloudflareTunnelToken,
@@ -124,12 +216,28 @@ import {
   stopTunnel,
 } from './providers/cloudflare-tunnel.mjs';
 import {
+  ROLE_PRESETS,
+  hashPassword,
+  verifyPassword,
+  normalizeUserPermissions,
+  canUserSelfConnectService,
+  signOAuthStatePayload,
+  verifyOAuthStatePayload,
+  isGscRequestAllowedForUser,
+  isGa4RequestAllowedForUser,
+  isYtRequestAllowedForUser,
+  isSiteAllowedForUser,
+  isGa4PropertyAllowedForUser,
+  isYtChannelAllowedForUser,
+  isProjectAllowedForUser,
+  sanitizeProvidersForUser,
+  stripGa4RevenueIfNeeded,
   isLocalDirectRequest,
   resolveRequestOrigin,
   isRemoteAuthEnabled,
-  isRemoteAuthenticated,
+  resolveRequestAuthContext,
   verifyRemoteLoginAttempt,
-  buildLogoutCookieHeader,
+  logoutRemoteSession,
   renderRemoteLoginHtml,
 } from './remote-auth.mjs';
 
@@ -224,6 +332,9 @@ function buildProvidersSnapshot() {
     gemini: getGeminiStatus(),
     gsc: getGscStatus(),
     ga4: getGa4Status(),
+    youtube: getYouTubeApiStatus(),
+    youtubeAnalytics: getYouTubeAnalyticsStatus(),
+    serpapi: getSerpApiStatus(),
   };
 }
 
@@ -562,6 +673,176 @@ async function executeDiscoveryPipeline(body) {
   return { mode, analyzedItems, meta, queryLabel, savedParams };
 }
 
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function requireAdmin(ctx) {
+  if (!ctx?.isAdmin) {
+    throw new HttpError(403, 'Chỉ Quản trị viên (Admin) mới có quyền thực hiện thao tác này.');
+  }
+}
+
+function requirePerm(ctx, permKey, label = 'tính năng này') {
+  if (ctx?.isAdmin) return;
+  if (!ctx?.user?.permissions?.[permKey]) {
+    throw new HttpError(403, `Tài khoản của bạn chưa được cấp quyền sử dụng ${label}.`);
+  }
+}
+
+function enforceBypassCache(ctx, wantBypass) {
+  if (ctx?.isAdmin || ctx?.user?.permissions?.allowBypassCache) return Boolean(wantBypass);
+  return false;
+}
+
+function enforceRankQuota(ctx, requestedCount = 1) {
+  if (ctx?.isAdmin) {
+    return { maxDepth: 100 };
+  }
+  requirePerm(ctx, 'rankCheck', 'Check Rank Google');
+  const perms = ctx.user.permissions || {};
+  const limit = Number(perms.dailyRankLimit ?? 0);
+  if (limit === 0) {
+    throw new HttpError(403, 'Tài khoản của bạn chưa được cấp hạn mức Check Rank hàng ngày.');
+  }
+  if (limit > 0) {
+    const used = Number(getUserTodayUsage(ctx.user.id).rank_check || 0);
+    if (used >= limit) {
+      throw new HttpError(
+        429,
+        `Bạn đã dùng hết hạn mức Check Rank hôm nay (${used}/${limit} từ khóa). Hạn mức sẽ tự làm mới vào 00:00 ngày mai.`
+      );
+    }
+    if (used + requestedCount > limit) {
+      throw new HttpError(
+        429,
+        `Hạn mức Check Rank hôm nay chỉ còn ${limit - used}/${limit} từ khóa (bạn đang gửi ${requestedCount} từ). Vui lòng giảm số lượng từ khóa!`
+      );
+    }
+  }
+  return { maxDepth: Number(perms.maxRankDepth || 50) };
+}
+
+function enforceYtSerpQuota(ctx) {
+  if (ctx?.isAdmin) return;
+  requirePerm(ctx, 'youtube', 'Từ khóa YouTube');
+  const limit = Number(ctx.user.permissions?.dailyYtSerpLimit ?? 0);
+  if (limit === 0) {
+    throw new HttpError(403, 'Tài khoản của bạn chưa được cấp hạn mức Soi Top 10 Video YouTube.');
+  }
+  if (limit > 0) {
+    const used = Number(getUserTodayUsage(ctx.user.id).yt_serp || 0);
+    if (used >= limit) {
+      throw new HttpError(
+        429,
+        `Bạn đã dùng hết hạn mức Soi Top 10 YouTube hôm nay (${used}/${limit} lượt). Hạn mức sẽ tự làm mới vào 00:00 ngày mai.`
+      );
+    }
+  }
+}
+
+function providersFor(ctx) {
+  return sanitizeProvidersForUser(buildProvidersSnapshot(), ctx);
+}
+
+function filterSnapshotsForCtx(list = [], ctx) {
+  if (ctx?.isAdmin) return list;
+  const perms = ctx?.user?.permissions || {};
+  return (list || []).filter((s) => {
+    if (s.service === 'gsc') return Boolean(perms.gsc) && isSiteAllowedForUser(ctx, s.resourceId);
+    if (s.service === 'ga4') return Boolean(perms.ga4) && isGa4PropertyAllowedForUser(ctx, s.resourceId);
+    if (s.service === 'full_funnel') {
+      if (!perms.fullFunnel) return false;
+      const siteOk = s.meta?.siteUrl ? isSiteAllowedForUser(ctx, s.meta.siteUrl) : (perms.allowedGscSites || []).includes('*');
+      const propOk = s.meta?.propertyId ? isGa4PropertyAllowedForUser(ctx, s.meta.propertyId) : (perms.allowedGa4Properties || []).includes('*');
+      return siteOk && propOk;
+    }
+    return false;
+  });
+}
+
+function enforceOAuthAccountOwnership(ctx, service, accId) {
+  if (ctx?.isAdmin) return;
+  if (!canUserSelfConnectService(ctx, service)) {
+    throw new HttpError(403, 'Tài khoản của bạn chưa được cấp quyền tự quản lý tài nguyên riêng cho dịch vụ này.');
+  }
+  const cleanId = String(accId || '').trim();
+  if (!isTeamOAuthAccountId(cleanId)) {
+    throw new HttpError(403, 'Bạn không có quyền đồng bộ hoặc ngắt kết nối tài khoản OAuth của Quản trị viên.');
+  }
+  const acc = getTeamOAuthAccountById(cleanId, { includeTokens: false });
+  if (!acc || acc.service !== service || acc.ownerUserId !== ctx.user?.id) {
+    throw new HttpError(403, 'Bạn chỉ có quyền quản lý tài khoản OAuth do chính bạn kết nối.');
+  }
+}
+
+function collectAvailableResourcesForAdmin() {
+  const gsc = getGscStatus();
+  const ga4 = getGa4Status();
+  const ytOwn = getYouTubeAnalyticsStatus();
+  const projects = listProjects();
+
+  const gscSites = [];
+  const seenGsc = new Set();
+  for (const acc of gsc.accounts || []) {
+    if (acc.isTeamOwned) continue;
+    for (const r of acc.resources || []) {
+      if (!r.siteUrl || seenGsc.has(r.siteUrl)) continue;
+      seenGsc.add(r.siteUrl);
+      gscSites.push({ id: r.siteUrl, label: r.siteUrl, domain: r.domain || r.siteUrl, email: acc.email });
+    }
+  }
+
+  const ga4Properties = [];
+  const seenGa4 = new Set();
+  for (const acc of ga4.accounts || []) {
+    if (acc.isTeamOwned) continue;
+    for (const r of acc.resources || []) {
+      if (!r.propertyId || seenGa4.has(r.propertyId)) continue;
+      seenGa4.add(r.propertyId);
+      ga4Properties.push({ id: r.propertyId, label: r.displayName || r.propertyId, accountName: r.accountName || '', email: acc.email });
+    }
+  }
+
+  const ytChannels = [];
+  const seenYt = new Set();
+  for (const acc of ytOwn.accounts || []) {
+    if (acc.isTeamOwned) continue;
+    for (const r of acc.resources || []) {
+      if (!r.channelId || seenYt.has(r.channelId)) continue;
+      seenYt.add(r.channelId);
+      ytChannels.push({ id: r.channelId, label: `${r.title}${r.customUrl ? ` (${r.customUrl})` : ''}`, email: acc.email });
+    }
+  }
+
+  return {
+    gscSites,
+    ga4Properties,
+    ytChannels,
+    projects: projects.map((p) => ({ id: p.id, name: p.name, domain: p.domain || '', keywordCount: p.keywordCount || 0 })),
+  };
+}
+
+function listSearchHistoryForCtx(ctx, scopeView = '') {
+  if (!ctx?.isAdmin) {
+    return listTeamSearchHistory(ctx.user.id);
+  }
+  if (scopeView === 'team') {
+    return listTeamSearchHistory('*');
+  }
+  return listSearchHistory();
+}
+
+function listYouTubeHistoryForCtx(ctx, limit = 500) {
+  if (!ctx?.isAdmin) {
+    return listTeamYouTubeHistory(ctx.user.id, limit);
+  }
+  return listYouTubeHistory(limit);
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://localhost:${activePort}`);
@@ -569,7 +850,7 @@ const server = http.createServer(async (req, res) => {
     const method = req.method;
     const isLocalReq = isLocalDirectRequest(req);
 
-    // 0. Search Engine Block & Remote Access Password Gate
+    // 0. Search Engine Block & Account / Remote Access Auth Gate
     if (method === 'GET' && pathname === '/robots.txt') {
       res.writeHead(200, {
         'Content-Type': 'text/plain; charset=utf-8',
@@ -581,31 +862,37 @@ const server = http.createServer(async (req, res) => {
 
     if (method === 'POST' && pathname === '/api/auth/remote-login') {
       const body = await readJsonBody(req);
-      const attempt = verifyRemoteLoginAttempt(req, body.password);
+      const attempt = verifyRemoteLoginAttempt(req, {
+        username: body.username || '',
+        password: body.password || '',
+      });
       if (!attempt.ok) {
         sendJson(res, attempt.status, { ok: false, message: attempt.message });
         return;
       }
-      sendJson(res, 200, { ok: true }, { 'Set-Cookie': attempt.cookieHeader });
+      sendJson(res, 200, { ok: true, user: attempt.user || null }, { 'Set-Cookie': attempt.cookieHeader });
       return;
     }
 
     if (method === 'POST' && pathname === '/api/auth/remote-logout') {
-      sendJson(res, 200, { ok: true }, { 'Set-Cookie': buildLogoutCookieHeader() });
+      sendJson(res, 200, { ok: true }, { 'Set-Cookie': logoutRemoteSession(req) });
       return;
     }
 
-    if (!isLocalReq && pathname !== '/favicon.ico' && !isRemoteAuthenticated(req)) {
+    const authCtx = resolveRequestAuthContext(req);
+
+    if (!isLocalReq && pathname !== '/favicon.ico' && !authCtx.authenticated) {
       if (pathname.startsWith('/api/')) {
         sendJson(res, 401, {
           ok: false,
           authRequired: true,
-          message: 'Phiên đăng nhập từ xa đã hết hạn. Vui lòng tải lại trang để đăng nhập lại.',
+          message: 'Phiên đăng nhập đã hết hạn hoặc bị thu hồi. Vui lòng tải lại trang để đăng nhập lại.',
         });
         return;
       }
       const env = readEnv();
       const html = renderRemoteLoginHtml({
+        hasUsers: countAppUsers() > 0,
         hasPasswordConfigured: Boolean(String(env.APP_ACCESS_PASSWORD || '').trim()),
         hostLabel: resolveRequestOrigin(req, activePort),
       });
@@ -618,8 +905,10 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // 1. Health & System Control
+    // 1. Health, Auth Self-Service & Team RBAC Management
     if (method === 'GET' && pathname === '/api/health') {
+      const safeProviders = providersFor(authCtx);
+      const canSeeGa4Saved = authCtx.isAdmin || Boolean(authCtx.user?.permissions?.ga4);
       sendJson(res, 200, {
         ok: true,
         app: 'keyword-planner-seo',
@@ -627,13 +916,158 @@ const server = http.createServer(async (req, res) => {
         port: activePort,
         isRemote: !isLocalReq,
         remoteAuthEnabled: isRemoteAuthEnabled(),
-        storage: getStorageInfo(),
-        tunnel: getTunnelStatus(),
-        providers: buildProvidersSnapshot(),
-        ga4SavedReports: listGa4SavedReports(),
-        analyticsSnapshots: listAnalyticsSnapshots(''),
+        auth: {
+          isLocal: authCtx.isLocal,
+          isAdmin: authCtx.isAdmin,
+          authMode: authCtx.authMode,
+          user: authCtx.user,
+          todayUsage: authCtx.user?.id ? getUserTodayUsage(authCtx.user.id) : null,
+          teamUsersCount: authCtx.isAdmin ? countAppUsers() : 0,
+        },
+        storage: authCtx.isAdmin ? getStorageInfo() : { engine: 'sqlite' },
+        teamStorage: authCtx.isAdmin ? getTeamStorageInfo() : undefined,
+        tunnel: authCtx.isAdmin ? getTunnelStatus() : undefined,
+        providers: safeProviders,
+        ga4SavedReports: canSeeGa4Saved ? listGa4SavedReports() : [],
+        analyticsSnapshots: filterSnapshotsForCtx(listAnalyticsSnapshots(''), authCtx),
       });
       return;
+    }
+
+    if (method === 'GET' && pathname === '/api/auth/me') {
+      sendJson(res, 200, {
+        ok: true,
+        isLocal: authCtx.isLocal,
+        isAdmin: authCtx.isAdmin,
+        authMode: authCtx.authMode,
+        user: authCtx.user,
+        todayUsage: authCtx.user?.id ? getUserTodayUsage(authCtx.user.id) : null,
+      });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/auth/change-password') {
+      if (authCtx.authMode !== 'user_account' || !authCtx.user?.id) {
+        throw new HttpError(400, 'Chỉ áp dụng cho phiên đăng nhập bằng tài khoản thành viên.');
+      }
+      const body = await readJsonBody(req);
+      const currPw = String(body.currentPassword || '');
+      const newPw = String(body.newPassword || '');
+      if (newPw.length < 6) {
+        throw new HttpError(400, 'Mật khẩu mới phải có ít nhất 6 ký tự.');
+      }
+      const dbUser = getAppUserById(authCtx.user.id, { includeHash: true });
+      if (!dbUser || !verifyPassword(currPw, dbUser.passwordHash)) {
+        throw new HttpError(401, 'Mật khẩu hiện tại không chính xác.');
+      }
+      updateAppUser(dbUser.id, { passwordHash: hashPassword(newPw), bumpTokenVersion: true });
+      revokeAllSessionsForUser(dbUser.id);
+      sendJson(
+        res,
+        200,
+        { ok: true, message: 'Đã đổi mật khẩu thành công. Vui lòng đăng nhập lại bằng mật khẩu mới.' },
+        { 'Set-Cookie': logoutRemoteSession(req) }
+      );
+      return;
+    }
+
+    // 1B. Admin Team Accounts & Per-Website RBAC CRUD
+    if (method === 'GET' && pathname === '/api/team/overview') {
+      requireAdmin(authCtx);
+      const users = listAppUsers().map((u) => ({
+        ...u,
+        permissions: normalizeUserPermissions(u.role, u.permissions),
+      }));
+      sendJson(res, 200, {
+        ok: true,
+        users,
+        usageSummary: getAllUsersUsageSummary(7),
+        teamOAuthByUser: getTeamOAuthCountsByUser(),
+        presets: ROLE_PRESETS,
+        teamStorage: getTeamStorageInfo(),
+        coreStorage: getStorageInfo(),
+        availableResources: collectAvailableResourcesForAdmin(),
+      });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/team/users') {
+      requireAdmin(authCtx);
+      const body = await readJsonBody(req);
+      const role = ['admin', 'seo', 'content', 'custom'].includes(body.role) ? body.role : 'seo';
+      const password = String(body.password || '');
+      if (password.length < 4) {
+        throw new HttpError(400, 'Mật khẩu tài khoản mới phải dài ít nhất 4 ký tự.');
+      }
+      const normalizedPerms = normalizeUserPermissions(role, body.permissions || {});
+      const created = createAppUser({
+        username: body.username,
+        displayName: body.displayName || body.username,
+        role,
+        passwordHash: hashPassword(password),
+        isActive: body.isActive !== false,
+        permissions: normalizedPerms,
+      });
+      sendJson(res, 201, {
+        ok: true,
+        user: { ...created, permissions: normalizeUserPermissions(created.role, created.permissions) },
+        users: listAppUsers().map((u) => ({ ...u, permissions: normalizeUserPermissions(u.role, u.permissions) })),
+      });
+      return;
+    }
+
+    const teamUserMatch = pathname.match(/^\/api\/team\/users\/([a-zA-Z0-9_-]+)$/);
+    if (teamUserMatch) {
+      requireAdmin(authCtx);
+      const targetUserId = teamUserMatch[1];
+      if (method === 'PATCH') {
+        const body = await readJsonBody(req);
+        const existing = getAppUserById(targetUserId, { includeHash: false });
+        if (!existing) throw new HttpError(404, 'Không tìm thấy tài khoản.');
+        const nextRole =
+          body.role !== undefined && ['admin', 'seo', 'content', 'custom'].includes(body.role)
+            ? body.role
+            : existing.role;
+        const updates = {
+          displayName: body.displayName,
+          role: nextRole,
+          isActive: body.isActive,
+          permissions:
+            body.permissions !== undefined
+              ? normalizeUserPermissions(nextRole, body.permissions)
+              : body.role !== undefined
+                ? normalizeUserPermissions(nextRole, existing.permissions)
+                : undefined,
+          bumpTokenVersion: Boolean(body.revokeSessions),
+        };
+        if (body.newPassword && String(body.newPassword).trim()) {
+          if (String(body.newPassword).length < 4) {
+            throw new HttpError(400, 'Mật khẩu mới phải dài ít nhất 4 ký tự.');
+          }
+          updates.passwordHash = hashPassword(String(body.newPassword));
+        }
+        const updated = updateAppUser(targetUserId, updates);
+        if (updates.bumpTokenVersion || updates.passwordHash || body.isActive === false) {
+          revokeAllSessionsForUser(targetUserId);
+        }
+        sendJson(res, 200, {
+          ok: true,
+          user: { ...updated, permissions: normalizeUserPermissions(updated.role, updated.permissions) },
+          users: listAppUsers().map((u) => ({ ...u, permissions: normalizeUserPermissions(u.role, u.permissions) })),
+        });
+        return;
+      }
+      if (method === 'DELETE') {
+        revokeAllSessionsForUser(targetUserId);
+        deleteAllTeamOAuthAccountsForUser(targetUserId);
+        deleteAppUser(targetUserId);
+        sendJson(res, 200, {
+          ok: true,
+          users: listAppUsers().map((u) => ({ ...u, permissions: normalizeUserPermissions(u.role, u.permissions) })),
+          teamOAuthByUser: getTeamOAuthCountsByUser(),
+        });
+        return;
+      }
     }
 
     if (method === 'POST' && pathname === '/api/shutdown') {
@@ -648,14 +1082,34 @@ const server = http.createServer(async (req, res) => {
       console.log('\n[Hệ thống] Đã nhận lệnh tắt ứng dụng. Đang ngắt Tunnel & lưu an toàn cơ sở dữ liệu...\n');
       setTimeout(() => {
         stopTunnel();
+        closeTeamDatabase();
         closeDatabase();
         process.exit(0);
       }, 250);
       return;
     }
 
-    // 2. Settings & OAuth
+    // 2. Centralized Admin-Only System, Settings & API Key Pool Firewall
+    // (GSC/GA4/YouTube OAuth routes enforce granular per-user self-connect & ownership checks inline)
+    const isAdminOnlyRoute =
+      pathname === '/api/settings' ||
+      pathname === '/api/google-ads/accounts' ||
+      pathname.startsWith('/api/serper/') ||
+      pathname.startsWith('/api/dataforseo/') ||
+      pathname.startsWith('/api/gemini/accounts') ||
+      pathname === '/api/gemini/test' ||
+      pathname.startsWith('/api/trends/') ||
+      pathname === '/api/youtube/save-key' ||
+      pathname.startsWith('/api/youtube/accounts') ||
+      pathname.startsWith('/api/serpapi/');
+
+    if (isAdminOnlyRoute) {
+      requireAdmin(authCtx);
+    }
+
+    // 2. Settings & OAuth (STRICTLY ADMIN-ONLY)
     if (method === 'GET' && pathname === '/api/settings') {
+      requireAdmin(authCtx);
       const env = readEnv();
       const publicAppUrl = normalizePublicAppUrl(env.PUBLIC_APP_URL);
       const gscClientId = String(env.GOOGLE_GSC_CLIENT_ID || env.GOOGLE_SEO_CLIENT_ID || '').trim();
@@ -696,6 +1150,8 @@ const server = http.createServer(async (req, res) => {
         },
         serperPool: getSerperPoolOverview(),
         geminiPool: getGeminiPoolOverview(),
+        youtubePool: getYouTubePoolOverview(),
+        serpapiPool: getSerpApiPoolOverview(),
         providers: buildProvidersSnapshot(),
       });
       return;
@@ -815,6 +1271,8 @@ const server = http.createServer(async (req, res) => {
         clearedStaleSeoAccounts,
         serperPool: getSerperPoolOverview(),
         geminiPool: getGeminiPoolOverview(),
+        youtubePool: getYouTubePoolOverview(),
+        serpapiPool: getSerpApiPoolOverview(),
         providers: buildProvidersSnapshot(),
       });
       return;
@@ -852,16 +1310,25 @@ const server = http.createServer(async (req, res) => {
     if (method === 'GET' && pathname === '/api/auth/google/start') {
       const env = readEnv();
       const rawService = String(url.searchParams.get('service') || 'ads').trim().toLowerCase();
-      const service = ['ads', 'gsc', 'ga4', 'trends_bq'].includes(rawService) ? rawService : 'ads';
+      const service = ['ads', 'gsc', 'ga4', 'trends_bq', 'yt_analytics'].includes(rawService) ? rawService : 'ads';
+      if (service === 'ads' || service === 'trends_bq') {
+        requireAdmin(authCtx);
+      } else if (!canUserSelfConnectService(authCtx, service)) {
+        throw new HttpError(403, 'Tài khoản của bạn chưa được cấp quyền tự kết nối tài nguyên riêng cho dịch vụ này.');
+      }
       const creds = resolveOAuthClientCredentials(service === 'trends_bq' ? 'ads' : service, env);
       if (!creds.ready) {
         res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
         res.end(
-          service === 'ads' || service === 'trends_bq'
-            ? 'Vui lòng lưu GOOGLE_CLIENT_ID và GOOGLE_CLIENT_SECRET ở Tab Google Ads trong phần ⚙ Cài đặt API trước.'
-            : service === 'gsc'
-              ? 'Vui lòng nạp Client ID và Client Secret ở Tab GSC trong phần ⚙ Cài đặt API trước khi kết nối.'
-              : 'Vui lòng bật dùng chung cổng với GSC (hoặc nạp Client ID & Client Secret riêng ở Tab GA4) trong phần ⚙ Cài đặt API trước khi kết nối.'
+          !authCtx.isAdmin
+            ? 'Quản trị viên (Admin) chưa cấu hình cổng Google Cloud OAuth cho dịch vụ này. Vui lòng báo Admin thiết lập trước.'
+            : service === 'ads' || service === 'trends_bq'
+              ? 'Vui lòng lưu GOOGLE_CLIENT_ID và GOOGLE_CLIENT_SECRET ở Tab Google Ads trong phần ⚙ Cài đặt API trước.'
+              : service === 'gsc'
+                ? 'Vui lòng nạp Client ID và Client Secret ở Tab GSC trong phần ⚙ Cài đặt API trước khi kết nối.'
+                : service === 'yt_analytics'
+                  ? 'Chưa có cổng OAuth Google Cloud (Client ID / Secret). Hãy nạp cổng OAuth ở Tab GSC hoặc Google Ads trong ⚙ Cài đặt API trước khi kết nối kênh YouTube.'
+                  : 'Vui lòng bật dùng chung cổng với GSC (hoặc nạp Client ID & Client Secret riêng ở Tab GA4) trong phần ⚙ Cài đặt API trước khi kết nối.'
         );
         return;
       }
@@ -870,11 +1337,18 @@ const server = http.createServer(async (req, res) => {
           ? GSC_OAUTH_SCOPES
           : service === 'ga4'
             ? GA4_OAUTH_SCOPES
-            : service === 'trends_bq'
-              ? TRENDS_BQ_OAUTH_SCOPES
-              : 'https://www.googleapis.com/auth/adwords';
+            : service === 'yt_analytics'
+              ? YT_ANALYTICS_OAUTH_SCOPES
+              : service === 'trends_bq'
+                ? TRENDS_BQ_OAUTH_SCOPES
+                : 'https://www.googleapis.com/auth/adwords';
 
       const redirectUri = `${resolveRequestOrigin(req, activePort)}/api/auth/google/callback`;
+      const signedState = signOAuthStatePayload({
+        service,
+        uid: authCtx.isAdmin ? '' : String(authCtx.user?.id || ''),
+        uname: authCtx.isAdmin ? '' : String(authCtx.user?.username || ''),
+      });
       const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
       authUrl.searchParams.set('client_id', creds.clientId);
       authUrl.searchParams.set('redirect_uri', redirectUri);
@@ -882,7 +1356,7 @@ const server = http.createServer(async (req, res) => {
       authUrl.searchParams.set('scope', scope);
       authUrl.searchParams.set('access_type', 'offline');
       authUrl.searchParams.set('prompt', service === 'ads' ? 'consent' : 'select_account consent');
-      authUrl.searchParams.set('state', JSON.stringify({ service }));
+      authUrl.searchParams.set('state', signedState);
       res.writeHead(302, { Location: authUrl.toString() });
       res.end();
       return;
@@ -891,14 +1365,23 @@ const server = http.createServer(async (req, res) => {
     if (method === 'GET' && pathname === '/api/auth/google/callback') {
       const code = url.searchParams.get('code');
       const oauthErr = url.searchParams.get('error');
-      let service = 'ads';
-      try {
-        const parsedState = JSON.parse(url.searchParams.get('state') || '{}');
-        if (['ads', 'gsc', 'ga4', 'trends_bq'].includes(parsedState?.service)) {
-          service = parsedState.service;
+      const parsedState = verifyOAuthStatePayload(url.searchParams.get('state') || '');
+      const service =
+        parsedState && ['ads', 'gsc', 'ga4', 'trends_bq', 'yt_analytics'].includes(parsedState.service)
+          ? parsedState.service
+          : 'ads';
+
+      if (service === 'ads' || service === 'trends_bq') {
+        requireAdmin(authCtx);
+      } else if (!authCtx.isAdmin) {
+        if (
+          !parsedState?.signed ||
+          !parsedState.uid ||
+          parsedState.uid !== authCtx.user?.id ||
+          !canUserSelfConnectService(authCtx, service)
+        ) {
+          throw new HttpError(403, 'Phiên xác thực OAuth không hợp lệ hoặc bạn không có quyền tự kết nối dịch vụ này.');
         }
-      } catch {
-        // default to ads
       }
 
       if (oauthErr || !code) {
@@ -923,10 +1406,10 @@ const server = http.createServer(async (req, res) => {
       const tokenData = await tokenResp.json();
       if (!tokenResp.ok) {
         const errMsg = tokenData?.error_description || tokenData?.error || 'Lỗi xác thực OAuth';
-        if (service === 'gsc' || service === 'ga4') {
+        if (service === 'gsc' || service === 'ga4' || service === 'yt_analytics') {
           const qs = new URLSearchParams({
             oauth: `${service}_missing_scope`,
-            warn: `Lỗi đổi khóa OAuth (${errMsg}). Hãy kiểm tra lại Client ID / Client Secret riêng ở Mục 1B trong ⚙ Cài đặt API.`,
+            warn: `Lỗi đổi khóa OAuth (${errMsg}). Hãy kiểm tra lại Client ID / Client Secret trong ⚙ Cài đặt API.`,
           });
           res.writeHead(302, { Location: `/?${qs.toString()}` });
           res.end();
@@ -959,14 +1442,23 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
-      if (service === 'gsc' || service === 'ga4') {
+      if (service === 'gsc' || service === 'ga4' || service === 'yt_analytics') {
         const grantedScope = String(tokenData.scope || '');
         const hasRequiredScope =
-          service === 'gsc' ? grantedScope.includes('webmasters') : grantedScope.includes('analytics');
+          service === 'gsc'
+            ? grantedScope.includes('webmasters')
+            : service === 'yt_analytics'
+              ? grantedScope.includes('yt-analytics')
+              : grantedScope.includes('analytics');
 
         const email = await fetchGoogleAccountEmail(tokenData.access_token, tokenData.id_token || '');
         if (!hasRequiredScope) {
-          const svcLabel = service === 'gsc' ? 'Search Console' : 'Google Analytics';
+          const svcLabel =
+            service === 'gsc'
+              ? 'Search Console'
+              : service === 'yt_analytics'
+                ? 'YouTube Analytics & Kênh YouTube'
+                : 'Google Analytics';
           const missingMsg = `Chưa tích chọn ô vuông ☑ cấp quyền đọc dữ liệu ${svcLabel} trên màn hình Google! Hãy bấm "🔑 + Kết nối Gmail" lại và tích ☑ chọn quyền trước khi bấm Tiếp tục.`;
           const qs = new URLSearchParams({
             oauth: `${service}_missing_scope`,
@@ -978,19 +1470,32 @@ const server = http.createServer(async (req, res) => {
           return;
         }
 
-        const savedAcc = upsertGoogleOAuthAccount({
-          service,
-          email,
-          refreshToken: tokenData.refresh_token,
-          accessToken: tokenData.access_token,
-          expiryDate: Date.now() + (tokenData.expires_in || 3500) * 1000,
-          isPrimary: true,
-        });
+        const savedAcc = authCtx.isAdmin
+          ? upsertGoogleOAuthAccount({
+              service,
+              email,
+              refreshToken: tokenData.refresh_token,
+              accessToken: tokenData.access_token,
+              expiryDate: Date.now() + (tokenData.expires_in || 3500) * 1000,
+              isPrimary: true,
+            })
+          : upsertTeamOAuthAccount({
+              ownerUserId: authCtx.user.id,
+              ownerUsername: authCtx.user.username,
+              service,
+              email,
+              refreshToken: tokenData.refresh_token,
+              accessToken: tokenData.access_token,
+              expiryDate: Date.now() + (tokenData.expires_in || 3500) * 1000,
+              isPrimary: true,
+            });
 
         let syncWarn = '';
         try {
           if (service === 'gsc') {
             await syncGscAccountSites(savedAcc.id);
+          } else if (service === 'yt_analytics') {
+            await syncYouTubeOwnedChannels(savedAcc.id);
           } else {
             await syncGa4AccountProperties(savedAcc.id);
           }
@@ -999,7 +1504,7 @@ const server = http.createServer(async (req, res) => {
         }
 
         const qs = new URLSearchParams({ oauth: `${service}_success`, email });
-        if (syncWarn) qs.set('warn', syncWarn.slice(0, 260));
+        if (syncWarn) qs.set('warn', syncWarn.slice(0, 320));
         res.writeHead(302, { Location: `/?${qs.toString()}` });
         res.end();
         return;
@@ -1290,24 +1795,33 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // 2.5. Recent Search History & Clean Quick Explorer Endpoints
+    // 2.5. Recent Search History & Clean Quick Explorer Endpoints (Per-User Local DB vs Admin Core DB)
     if (method === 'GET' && pathname === '/api/history') {
-      sendJson(res, 200, { ok: true, history: listSearchHistory() });
+      const viewScope = String(url.searchParams.get('view') || '').trim();
+      sendJson(res, 200, { ok: true, history: listSearchHistoryForCtx(authCtx, viewScope) });
       return;
     }
 
     if (method === 'DELETE' && pathname === '/api/history') {
       const scope = url.searchParams.get('scope') || 'all';
-      clearSearchHistoryByScope(scope);
-      sendJson(res, 200, { ok: true, scope, history: listSearchHistory() });
+      if (authCtx.isAdmin) {
+        clearSearchHistoryByScope(scope);
+      } else {
+        clearTeamSearchHistory(authCtx.user.id, scope);
+      }
+      sendJson(res, 200, { ok: true, scope, history: listSearchHistoryForCtx(authCtx) });
       return;
     }
 
     const histMatch = pathname.match(/^\/api\/history\/([a-zA-Z0-9_-]+)$/);
     if (histMatch) {
       const histId = histMatch[1];
+      const isTeamHistId = histId.startsWith('tsh_');
       if (method === 'GET') {
-        const entry = getSearchHistoryEntry(histId);
+        const entry =
+          !authCtx.isAdmin || isTeamHistId
+            ? getTeamSearchHistoryEntry(histId, authCtx.user.id, authCtx.isAdmin)
+            : getSearchHistoryEntry(histId);
         if (!entry) {
           sendJson(res, 404, { ok: false, message: 'Không tìm thấy phiên lịch sử tra cứu này.' });
           return;
@@ -1321,7 +1835,10 @@ const server = http.createServer(async (req, res) => {
       }
       if (method === 'PATCH') {
         const body = await readJsonBody(req);
-        const entry = getSearchHistoryEntry(histId);
+        const entry =
+          !authCtx.isAdmin || isTeamHistId
+            ? getTeamSearchHistoryEntry(histId, authCtx.user.id, authCtx.isAdmin)
+            : getSearchHistoryEntry(histId);
         if (!entry) {
           sendJson(res, 404, { ok: false, message: 'Không tìm thấy phiên lịch sử.' });
           return;
@@ -1333,48 +1850,68 @@ const server = http.createServer(async (req, res) => {
           map.set(kw, { ...(map.get(kw) || {}), ...upd, keyword: kw });
         }
         const nextItems = Array.from(map.values());
-        updateSearchHistoryItems(histId, nextItems);
+        if (!authCtx.isAdmin || isTeamHistId) {
+          updateTeamSearchHistoryItems(histId, authCtx.user.id, nextItems, authCtx.isAdmin);
+        } else {
+          updateSearchHistoryItems(histId, nextItems);
+        }
         sendJson(res, 200, {
           ok: true,
           keywords: enrichRecordsList(nextItems),
-          history: listSearchHistory(),
+          history: listSearchHistoryForCtx(authCtx),
         });
         return;
       }
       if (method === 'DELETE') {
-        deleteSearchHistoryEntry(histId);
-        sendJson(res, 200, { ok: true, history: listSearchHistory() });
+        if (!authCtx.isAdmin || isTeamHistId) {
+          deleteTeamSearchHistoryEntry(histId, authCtx.user.id, authCtx.isAdmin);
+        } else {
+          deleteSearchHistoryEntry(histId);
+        }
+        sendJson(res, 200, { ok: true, history: listSearchHistoryForCtx(authCtx) });
         return;
       }
     }
 
     if (method === 'POST' && pathname === '/api/quick/discover') {
+      requirePerm(authCtx, 'keywords', 'Tra cứu Từ khóa');
       const body = await readJsonBody(req);
       const appendMode = Boolean(body.appendMode);
-      const bypassCache = Boolean(body.bypassCache);
+      const bypassCache = enforceBypassCache(authCtx, body.bypassCache);
+      body.bypassCache = bypassCache;
       const skipHistory = Boolean(body.skipHistory);
       const reqMode = body.mode || 'ads_ideas';
 
       const priorMatch = skipHistory
         ? null
-        : findMatchingSearchHistoryEntry({
-            mode: reqMode,
-            keywords: body.fullInputKeywords || body.keywords || [],
-            pageUrl: body.pageUrl || '',
-            pageSize: body.pageSize || 350,
-            depth: body.depth || 'standard',
-            historyMonths: body.historyMonths || 12,
-          });
+        : authCtx.isAdmin
+          ? findMatchingSearchHistoryEntry({
+              mode: reqMode,
+              keywords: body.fullInputKeywords || body.keywords || [],
+              pageUrl: body.pageUrl || '',
+              pageSize: body.pageSize || 350,
+              depth: body.depth || 'standard',
+              historyMonths: body.historyMonths || 12,
+            })
+          : (() => {
+              const teamHit = findMatchingTeamSearchHistoryEntry(authCtx.user.id, {
+                mode: reqMode,
+                keywords: body.fullInputKeywords || body.keywords || [],
+                pageUrl: body.pageUrl || '',
+                pageSize: body.pageSize || 350,
+                depth: body.depth || 'standard',
+                historyMonths: body.historyMonths || 12,
+              });
+              return teamHit ? { entry: teamHit, isFresh30d: true } : null;
+            })();
 
-      // Instant 0-API reuse when re-searching an identical Tab 1 (ads_ideas) or Tab 2 (suggest_combo) query already saved in its History pool within 30 days
-      // (Auto-refreshes once if the old snapshot was saved before the 13-month YoY / avgCpc schema upgrade, preserving 100% of old AI & SERP data)
       const hasModernYoySchema =
         Number(body.historyMonths || 12) > 12 ||
         Boolean(
           priorMatch?.entry?.items?.some(
             (it) =>
               (it.yoyBaseSearches !== undefined && it.yoyBaseSearches !== null) ||
-              it.yoyChangePct !== null && it.yoyChangePct !== undefined ||
+              (it.yoyChangePct !== null && it.yoyChangePct !== undefined) ||
               Boolean(it.yoyChangeInf)
           )
         );
@@ -1401,13 +1938,16 @@ const server = http.createServer(async (req, res) => {
           ok: true,
           meta: cachedMeta,
           historyEntry: { ...cachedEntry, meta: cachedMeta, items: undefined },
-          history: listSearchHistory(),
+          history: listSearchHistoryForCtx(authCtx),
           keywords: enrichRecordsList(cachedEntry.items),
         });
         return;
       }
 
       const { mode, analyzedItems, meta, queryLabel, savedParams } = await executeDiscoveryPipeline(body);
+      if (authCtx.user?.id) {
+        recordUserUsage(authCtx.user.id, 'ads_lookup', 1);
+      }
 
       let combined = analyzedItems;
       if (appendMode && Array.isArray(body.existingItems) && body.existingItems.length > 0) {
@@ -1429,7 +1969,6 @@ const server = http.createServer(async (req, res) => {
         previousHistoryAt: priorMatch?.entry?.createdAt || 0,
       };
 
-      // Intermediate streaming chunk: return analyzed items immediately without creating fragmented history entries
       if (skipHistory) {
         sendJson(res, 200, {
           ok: true,
@@ -1439,7 +1978,6 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
-      // If finalizing a multi-chunk bulk list, build the unified queryLabel & savedParams from fullInputKeywords
       let finalQueryLabel = queryLabel;
       let finalSavedParams = savedParams;
       if (mode === 'bulk_metrics' && Array.isArray(body.fullInputKeywords) && body.fullInputKeywords.length > 0) {
@@ -1456,13 +1994,21 @@ const server = http.createServer(async (req, res) => {
         };
       }
 
-      const savedRecord = saveSearchHistoryEntry({
-        queryLabel: finalQueryLabel,
-        mode,
-        params: finalSavedParams,
-        meta: enrichedMeta,
-        items: combined,
-      });
+      const savedRecord = authCtx.isAdmin
+        ? saveSearchHistoryEntry({
+            queryLabel: finalQueryLabel,
+            mode,
+            params: finalSavedParams,
+            meta: enrichedMeta,
+            items: combined,
+          })
+        : saveTeamSearchHistoryEntry(authCtx.user.id, authCtx.user.username, {
+            queryLabel: finalQueryLabel,
+            mode,
+            params: finalSavedParams,
+            meta: enrichedMeta,
+            items: combined,
+          });
 
       const finalItems = savedRecord.mergedItems || combined;
       const { mergedItems: _omitItems, ...historyEntrySummary } = savedRecord;
@@ -1475,7 +2021,7 @@ const server = http.createServer(async (req, res) => {
         ok: true,
         meta: enrichedMeta,
         historyEntry: historyEntrySummary,
-        history: listSearchHistory(),
+        history: listSearchHistoryForCtx(authCtx),
         keywords: enrichRecordsList(finalItems),
       });
       return;
@@ -1494,10 +2040,11 @@ const server = http.createServer(async (req, res) => {
         }
       }
 
+      const { maxDepth } = enforceRankQuota(authCtx, targets.length);
       const targetDomain = String(body.targetDomain || '').trim();
-      const depth = Number(body.depth || 50);
+      const depth = Math.min(Number(body.depth || 50), maxDepth);
       const preferredProvider = body.preferredProvider || 'auto';
-      const bypassCache = Boolean(body.bypassCache);
+      const bypassCache = enforceBypassCache(authCtx, body.bypassCache);
       const includeAdsMetrics = Boolean(body.includeAdsMetrics);
       const historyMonths = Number(body.historyMonths || 12);
       const startIndex = Number(body.startIndex || 0);
@@ -1579,6 +2126,10 @@ const server = http.createServer(async (req, res) => {
         });
 
         chunkItems = enrichRecordsList(rawMerged, targetDomain);
+        const liveScanned = Math.max(0, targets.length - cacheCount);
+        if (authCtx.user?.id && liveScanned > 0) {
+          recordUserUsage(authCtx.user.id, 'rank_check', liveScanned);
+        }
       }
 
       let historyEntry = null;
@@ -1593,7 +2144,7 @@ const server = http.createServer(async (req, res) => {
             finalItems.length > 1
               ? `${firstKw} (+${finalItems.length - 1} từ)`
               : firstKw;
-          historyEntry = saveSearchHistoryEntry({
+          const histPayload = {
             queryLabel: targetDomain ? `${qLabel} [${targetDomain}]` : qLabel,
             mode: 'serp_list',
             params: {
@@ -1611,7 +2162,10 @@ const server = http.createServer(async (req, res) => {
               returnedMonths: includeAdsMetrics ? historyMonths : 0,
             },
             items: finalItems,
-          });
+          };
+          historyEntry = authCtx.isAdmin
+            ? saveSearchHistoryEntry(histPayload)
+            : saveTeamSearchHistoryEntry(authCtx.user.id, authCtx.user.username, histPayload);
         }
       }
 
@@ -1620,9 +2174,9 @@ const server = http.createServer(async (req, res) => {
         keywords: chunkItems,
         stats: { serperCount, dataForSeoCount, cacheCount, archivedVolumeCount },
         historyEntry,
-        history: body.finalizeHistory ? listSearchHistory() : undefined,
-        serperPool: getSerperPoolOverview(),
-        providers: buildProvidersSnapshot(),
+        history: body.finalizeHistory ? listSearchHistoryForCtx(authCtx) : undefined,
+        serperPool: authCtx.isAdmin ? getSerperPoolOverview() : undefined,
+        providers: providersFor(authCtx),
       });
       return;
     }
@@ -1633,18 +2187,27 @@ const server = http.createServer(async (req, res) => {
       if (targets.length === 0) {
         throw new Error('Vui lòng chọn ít nhất 1 từ khóa để Check Rank & SERP.');
       }
+      const { maxDepth } = enforceRankQuota(authCtx, targets.length);
       const targetDomain = String(body.targetDomain || '').trim();
       const batchRes = await runSerpBatch(targets, {
         targetDomain,
-        depth: body.depth || 50,
+        depth: Math.min(Number(body.depth || 50), maxDepth),
         preferredProvider: body.preferredProvider,
-        bypassCache: Boolean(body.bypassCache),
+        bypassCache: enforceBypassCache(authCtx, body.bypassCache),
       });
+      const liveChecked = batchRes.filter((r) => !r.serpData?.fromCache).length;
+      if (authCtx.user?.id && liveChecked > 0) {
+        recordUserUsage(authCtx.user.id, 'rank_check', liveChecked);
+      }
       const serpMap = new Map(batchRes.map((r) => [r.keyword, r.serpData]));
 
       let baseItems = Array.isArray(body.currentItems) ? body.currentItems : [];
+      const isTeamHist = String(body.historyId || '').startsWith('tsh_');
       if (body.historyId) {
-        const entry = getSearchHistoryEntry(body.historyId);
+        const entry =
+          !authCtx.isAdmin || isTeamHist
+            ? getTeamSearchHistoryEntry(body.historyId, authCtx.user.id, authCtx.isAdmin)
+            : getSearchHistoryEntry(body.historyId);
         if (entry?.items?.length) baseItems = entry.items;
       }
       const updatedItems = baseItems.map((it) => {
@@ -1652,25 +2215,34 @@ const server = http.createServer(async (req, res) => {
         return sd ? { ...it, serpData: sd } : it;
       });
       if (body.historyId && updatedItems.length > 0) {
-        updateSearchHistoryItems(body.historyId, updatedItems);
+        if (!authCtx.isAdmin || isTeamHist) {
+          updateTeamSearchHistoryItems(body.historyId, authCtx.user.id, updatedItems, authCtx.isAdmin);
+        } else {
+          updateSearchHistoryItems(body.historyId, updatedItems);
+        }
       }
       const usedProvider = batchRes[0]?.serpData?.provider || 'serper';
       sendJson(res, 200, {
         ok: true,
         checkedCount: serpMap.size,
         usedProvider,
-        serperPool: getSerperPoolOverview(),
-        providers: buildProvidersSnapshot(),
+        serperPool: authCtx.isAdmin ? getSerperPoolOverview() : undefined,
+        providers: providersFor(authCtx),
         keywords: enrichRecordsList(updatedItems, targetDomain),
       });
       return;
     }
 
     if (method === 'POST' && pathname === '/api/quick/ai-cluster') {
+      requirePerm(authCtx, 'aiFeatures', 'AI Quy hoạch Cụm');
       const body = await readJsonBody(req);
       let baseItems = Array.isArray(body.currentItems) ? body.currentItems : [];
+      const isTeamHist = String(body.historyId || '').startsWith('tsh_');
       if (body.historyId) {
-        const entry = getSearchHistoryEntry(body.historyId);
+        const entry =
+          !authCtx.isAdmin || isTeamHist
+            ? getTeamSearchHistoryEntry(body.historyId, authCtx.user.id, authCtx.isAdmin)
+            : getSearchHistoryEntry(body.historyId);
         if (entry?.items?.length) baseItems = entry.items;
       }
       const targetList =
@@ -1705,7 +2277,10 @@ const server = http.createServer(async (req, res) => {
       let savedHistorySummary = null;
       if (updatedItems.length > 0) {
         if (body.historyId) {
-          const updatedEntry = updateSearchHistoryItems(body.historyId, updatedItems);
+          const updatedEntry =
+            !authCtx.isAdmin || isTeamHist
+              ? updateTeamSearchHistoryItems(body.historyId, authCtx.user.id, updatedItems, authCtx.isAdmin)
+              : updateSearchHistoryItems(body.historyId, updatedItems);
           if (updatedEntry) {
             const { items: _omit, ...summary } = updatedEntry;
             savedHistorySummary = summary;
@@ -1718,7 +2293,7 @@ const server = http.createServer(async (req, res) => {
             updatedItems.find((it) => it.isSeed)?.keyword ||
             updatedItems[0]?.keyword ||
             'Phiên Quy hoạch Cụm AI';
-          const created = saveSearchHistoryEntry({
+          const histObj = {
             queryLabel: fallbackLabel,
             mode: body.mode || 'bulk_metrics',
             params: {
@@ -1730,25 +2305,32 @@ const server = http.createServer(async (req, res) => {
               historyMonths: Number(body.historyMonths || 12),
             },
             items: updatedItems,
-          });
+          };
+          const created = authCtx.isAdmin
+            ? saveSearchHistoryEntry(histObj)
+            : saveTeamSearchHistoryEntry(authCtx.user.id, authCtx.user.username, histObj);
           const { mergedItems: _omitMerged, ...summary } = created;
           savedHistorySummary = summary;
         }
+      }
+      if (authCtx.user?.id) {
+        recordUserUsage(authCtx.user.id, 'gemini_ai', 1);
       }
       sendJson(res, 200, {
         ok: true,
         analyzedCount: aiMap.size,
         keywords: enrichRecordsList(updatedItems),
         historyEntry: savedHistorySummary || undefined,
-        history: listSearchHistory(),
-        geminiPool: getGeminiPoolOverview(),
-        providers: buildProvidersSnapshot(),
+        history: listSearchHistoryForCtx(authCtx),
+        geminiPool: authCtx.isAdmin ? getGeminiPoolOverview() : undefined,
+        providers: providersFor(authCtx),
       });
       return;
     }
 
     // 2.8. Native Multi-Sheet Excel (.xlsx) Workbook Export (Keywords, Check Rank, GSC & GA4)
     if (method === 'POST' && pathname === '/api/export/xlsx') {
+      requirePerm(authCtx, 'canExport', 'Xuất file Excel');
       const body = await readJsonBody(req);
       const wsMode = body.workspaceMode || 'keywords';
       const hasData =
@@ -1756,7 +2338,7 @@ const server = http.createServer(async (req, res) => {
           ? Boolean(body.gscReport || body.queries?.length || body.pages?.length)
           : wsMode === 'ga4'
             ? Boolean(body.ga4Report || body.landingPages?.length || body.siteSearchTerms?.length)
-            : wsMode === 'ga4_custom'
+            : wsMode === 'ga4_custom' || wsMode === 'url_list'
               ? Array.isArray(body.rows2D) && body.rows2D.length > 0
               : wsMode === 'ga4_full_funnel'
                 ? Boolean(body.urlRows?.length || body.siteSearchRadar?.length)
@@ -1785,10 +2367,11 @@ const server = http.createServer(async (req, res) => {
 
     // 2.9. Google Search Console (GSC) Dedicated Workspace Endpoints
     if (method === 'GET' && pathname === '/api/gsc/status') {
+      const sp = providersFor(authCtx);
       sendJson(res, 200, {
         ok: true,
-        gsc: getGscStatus(),
-        providers: buildProvidersSnapshot(),
+        gsc: sp.gsc,
+        providers: sp,
       });
       return;
     }
@@ -1797,9 +2380,13 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       let syncError = '';
       if (body.accountId) {
+        enforceOAuthAccountOwnership(authCtx, 'gsc', body.accountId);
         await syncGscAccountSites(body.accountId);
-      } else {
-        const accs = listGoogleOAuthAccounts('gsc', { includeTokens: false });
+      } else if (authCtx.isAdmin) {
+        const accs = [
+          ...listGoogleOAuthAccounts('gsc', { includeTokens: false }),
+          ...listTeamOAuthAccounts('gsc', { includeTokens: false }),
+        ];
         for (const a of accs) {
           try {
             await syncGscAccountSites(a.id);
@@ -1807,12 +2394,25 @@ const server = http.createServer(async (req, res) => {
             syncError = err.message;
           }
         }
+      } else {
+        if (!canUserSelfConnectService(authCtx, 'gsc')) {
+          throw new HttpError(403, 'Tài khoản của bạn không có quyền đồng bộ tài khoản GSC.');
+        }
+        const ownAccs = listTeamOAuthAccounts('gsc', { ownerUserId: authCtx.user.id, includeTokens: false });
+        for (const a of ownAccs) {
+          try {
+            await syncGscAccountSites(a.id);
+          } catch (err) {
+            syncError = err.message;
+          }
+        }
       }
+      const sp = providersFor(authCtx);
       sendJson(res, 200, {
         ok: true,
         syncError,
-        gsc: getGscStatus(),
-        providers: buildProvidersSnapshot(),
+        gsc: sp.gsc,
+        providers: sp,
       });
       return;
     }
@@ -1820,15 +2420,29 @@ const server = http.createServer(async (req, res) => {
     const gscAccMatch = pathname.match(/^\/api\/gsc\/accounts\/([a-zA-Z0-9_-]+)$/);
     if (gscAccMatch) {
       const accId = gscAccMatch[1];
+      enforceOAuthAccountOwnership(authCtx, 'gsc', accId);
       if (method === 'PATCH') {
         const body = await readJsonBody(req);
-        if (body.setPrimary) setPrimaryGoogleOAuthAccount('gsc', accId);
-        sendJson(res, 200, { ok: true, gsc: getGscStatus(), providers: buildProvidersSnapshot() });
+        if (body.setPrimary) {
+          if (isTeamOAuthAccountId(accId)) {
+            const target = getTeamOAuthAccountById(accId, { includeTokens: false });
+            if (target) setPrimaryTeamOAuthAccount(target.ownerUserId, 'gsc', accId);
+          } else {
+            setPrimaryGoogleOAuthAccount('gsc', accId);
+          }
+        }
+        const sp = providersFor(authCtx);
+        sendJson(res, 200, { ok: true, gsc: sp.gsc, providers: sp });
         return;
       }
       if (method === 'DELETE') {
-        deleteGoogleOAuthAccount(accId);
-        sendJson(res, 200, { ok: true, gsc: getGscStatus(), providers: buildProvidersSnapshot() });
+        if (isTeamOAuthAccountId(accId)) {
+          deleteTeamOAuthAccount(accId, { ownerUserId: authCtx.user?.id || '', isAdmin: authCtx.isAdmin });
+        } else {
+          deleteGoogleOAuthAccount(accId);
+        }
+        const sp = providersFor(authCtx);
+        sendJson(res, 200, { ok: true, gsc: sp.gsc, providers: sp });
         return;
       }
     }
@@ -1964,19 +2578,33 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (method === 'POST' && pathname === '/api/gsc/analyze') {
+      requirePerm(authCtx, 'gsc', 'Search Console (GSC)');
       const body = await readJsonBody(req);
+      if (!isGscRequestAllowedForUser(authCtx, body.siteUrl, body.accountId)) {
+        throw new HttpError(403, 'Tài khoản của bạn không có quyền xem Website GSC này.');
+      }
+      body.bypassCache = enforceBypassCache(authCtx, body.bypassCache);
       const report = await analyzeGscSitePerformance(body);
+      if (authCtx.user?.id) recordUserUsage(authCtx.user.id, 'gsc_query', 1);
+      const sp = providersFor(authCtx);
       sendJson(res, 200, {
         ok: true,
         report,
-        gsc: getGscStatus(),
-        providers: buildProvidersSnapshot(),
+        gsc: sp.gsc,
+        providers: sp,
       });
       return;
     }
 
     if (method === 'POST' && pathname === '/api/gsc/page-queries') {
+      if (!authCtx.isAdmin && !authCtx.user?.permissions?.gsc && !authCtx.user?.permissions?.fullFunnel) {
+        throw new HttpError(403, 'Tài khoản của bạn chưa được cấp quyền xem dữ liệu GSC.');
+      }
       const body = await readJsonBody(req);
+      if (!isGscRequestAllowedForUser(authCtx, body.siteUrl, body.accountId)) {
+        throw new HttpError(403, 'Tài khoản của bạn không có quyền xem Website GSC này.');
+      }
+      body.bypassCache = enforceBypassCache(authCtx, body.bypassCache);
       const pageReport = await analyzeGscSinglePageQueries(body);
       sendJson(res, 200, {
         ok: true,
@@ -1985,7 +2613,27 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (method === 'POST' && pathname === '/api/gsc/lookup-urls') {
+      requirePerm(authCtx, 'gsc', 'Search Console (GSC)');
+      const body = await readJsonBody(req);
+      if (!isGscRequestAllowedForUser(authCtx, body.siteUrl, body.accountId)) {
+        throw new HttpError(403, 'Tài khoản của bạn không có quyền xem Website GSC này.');
+      }
+      body.bypassCache = enforceBypassCache(authCtx, body.bypassCache);
+      const result = await lookupGscUrlList(body);
+      if (authCtx.user?.id) recordUserUsage(authCtx.user.id, 'gsc_query', 1);
+      const sp = providersFor(authCtx);
+      sendJson(res, 200, {
+        ok: true,
+        result,
+        gsc: sp.gsc,
+        providers: sp,
+      });
+      return;
+    }
+
     if (method === 'POST' && pathname === '/api/gsc/enrich-ads') {
+      requirePerm(authCtx, 'gsc', 'Search Console (GSC)');
       const body = await readJsonBody(req);
       const targets = (Array.isArray(body.keywords) ? body.keywords : [])
         .map((k) => String(k || '').trim().toLowerCase())
@@ -1998,8 +2646,9 @@ const server = http.createServer(async (req, res) => {
         keywords: targets,
         historyMonths: 12,
         sourceLabel: 'gsc_enrich',
-        bypassCache: Boolean(body.bypassCache),
+        bypassCache: enforceBypassCache(authCtx, body.bypassCache),
       });
+      if (authCtx.user?.id) recordUserUsage(authCtx.user.id, 'ads_lookup', 1);
       sendJson(res, 200, {
         ok: true,
         items: hist.items || [],
@@ -2011,10 +2660,11 @@ const server = http.createServer(async (req, res) => {
 
     // 2.10. Google Analytics 4 (GA4) Dedicated Workspace Endpoints
     if (method === 'GET' && pathname === '/api/ga4/status') {
+      const sp = providersFor(authCtx);
       sendJson(res, 200, {
         ok: true,
-        ga4: getGa4Status(),
-        providers: buildProvidersSnapshot(),
+        ga4: sp.ga4,
+        providers: sp,
       });
       return;
     }
@@ -2023,9 +2673,13 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       let syncError = '';
       if (body.accountId) {
+        enforceOAuthAccountOwnership(authCtx, 'ga4', body.accountId);
         await syncGa4AccountProperties(body.accountId);
-      } else {
-        const accs = listGoogleOAuthAccounts('ga4', { includeTokens: false });
+      } else if (authCtx.isAdmin) {
+        const accs = [
+          ...listGoogleOAuthAccounts('ga4', { includeTokens: false }),
+          ...listTeamOAuthAccounts('ga4', { includeTokens: false }),
+        ];
         for (const a of accs) {
           try {
             await syncGa4AccountProperties(a.id);
@@ -2033,23 +2687,51 @@ const server = http.createServer(async (req, res) => {
             syncError = err.message;
           }
         }
+      } else {
+        if (!canUserSelfConnectService(authCtx, 'ga4')) {
+          throw new HttpError(403, 'Tài khoản của bạn không có quyền đồng bộ tài khoản GA4.');
+        }
+        const ownAccs = listTeamOAuthAccounts('ga4', { ownerUserId: authCtx.user.id, includeTokens: false });
+        for (const a of ownAccs) {
+          try {
+            await syncGa4AccountProperties(a.id);
+          } catch (err) {
+            syncError = err.message;
+          }
+        }
       }
+      const sp = providersFor(authCtx);
       sendJson(res, 200, {
         ok: true,
         syncError,
-        ga4: getGa4Status(),
-        providers: buildProvidersSnapshot(),
+        ga4: sp.ga4,
+        providers: sp,
       });
       return;
     }
 
     if (method === 'POST' && pathname === '/api/ga4/properties/manual') {
       const body = await readJsonBody(req);
+      if (!authCtx.isAdmin) {
+        if (!canUserSelfConnectService(authCtx, 'ga4')) {
+          throw new HttpError(403, 'Tài khoản của bạn không có quyền tự thêm GA4 Property.');
+        }
+        if (body.accountId) {
+          enforceOAuthAccountOwnership(authCtx, 'ga4', body.accountId);
+        } else {
+          const ownAccs = listTeamOAuthAccounts('ga4', { ownerUserId: authCtx.user.id, includeTokens: false });
+          if (ownAccs.length === 0) {
+            throw new HttpError(400, 'Vui lòng kết nối Gmail GA4 của riêng bạn trước khi thêm Property ID.');
+          }
+          body.accountId = ownAccs[0].id;
+        }
+      }
       addManualGa4Property(body);
+      const sp = providersFor(authCtx);
       sendJson(res, 200, {
         ok: true,
-        ga4: getGa4Status(),
-        providers: buildProvidersSnapshot(),
+        ga4: sp.ga4,
+        providers: sp,
       });
       return;
     }
@@ -2057,32 +2739,58 @@ const server = http.createServer(async (req, res) => {
     const ga4AccMatch = pathname.match(/^\/api\/ga4\/accounts\/([a-zA-Z0-9_-]+)$/);
     if (ga4AccMatch) {
       const accId = ga4AccMatch[1];
+      enforceOAuthAccountOwnership(authCtx, 'ga4', accId);
       if (method === 'PATCH') {
         const body = await readJsonBody(req);
-        if (body.setPrimary) setPrimaryGoogleOAuthAccount('ga4', accId);
-        sendJson(res, 200, { ok: true, ga4: getGa4Status(), providers: buildProvidersSnapshot() });
+        if (body.setPrimary) {
+          if (isTeamOAuthAccountId(accId)) {
+            const target = getTeamOAuthAccountById(accId, { includeTokens: false });
+            if (target) setPrimaryTeamOAuthAccount(target.ownerUserId, 'ga4', accId);
+          } else {
+            setPrimaryGoogleOAuthAccount('ga4', accId);
+          }
+        }
+        const sp = providersFor(authCtx);
+        sendJson(res, 200, { ok: true, ga4: sp.ga4, providers: sp });
         return;
       }
       if (method === 'DELETE') {
-        deleteGoogleOAuthAccount(accId);
-        sendJson(res, 200, { ok: true, ga4: getGa4Status(), providers: buildProvidersSnapshot() });
+        if (isTeamOAuthAccountId(accId)) {
+          deleteTeamOAuthAccount(accId, { ownerUserId: authCtx.user?.id || '', isAdmin: authCtx.isAdmin });
+        } else {
+          deleteGoogleOAuthAccount(accId);
+        }
+        const sp = providersFor(authCtx);
+        sendJson(res, 200, { ok: true, ga4: sp.ga4, providers: sp });
         return;
       }
     }
 
     if (method === 'POST' && pathname === '/api/ga4/analyze') {
+      requirePerm(authCtx, 'ga4', 'Google Analytics 4 (GA4)');
       const body = await readJsonBody(req);
-      const report = await analyzeGa4PropertyPerformance(body);
+      if (!isGa4RequestAllowedForUser(authCtx, body.propertyId, body.accountId)) {
+        throw new HttpError(403, 'Tài khoản của bạn không có quyền xem GA4 Property này.');
+      }
+      if (body.gscSiteUrl && !isGscRequestAllowedForUser(authCtx, body.gscSiteUrl, body.gscAccountId)) {
+        body.gscSiteUrl = '';
+      }
+      body.bypassCache = enforceBypassCache(authCtx, body.bypassCache);
+      const rawReport = await analyzeGa4PropertyPerformance(body);
+      const report = stripGa4RevenueIfNeeded(rawReport, authCtx);
+      if (authCtx.user?.id) recordUserUsage(authCtx.user.id, 'ga4_query', 1);
+      const sp = providersFor(authCtx);
       sendJson(res, 200, {
         ok: true,
         report,
-        ga4: getGa4Status(),
-        providers: buildProvidersSnapshot(),
+        ga4: sp.ga4,
+        providers: sp,
       });
       return;
     }
 
     if (method === 'POST' && pathname === '/api/ga4/enrich-ads') {
+      requirePerm(authCtx, 'ga4', 'Google Analytics 4 (GA4)');
       const body = await readJsonBody(req);
       const targets = (Array.isArray(body.keywords) ? body.keywords : [])
         .map((k) => String(k || '').trim().toLowerCase())
@@ -2095,8 +2803,9 @@ const server = http.createServer(async (req, res) => {
         keywords: targets,
         historyMonths: 12,
         sourceLabel: 'ga4_enrich',
-        bypassCache: Boolean(body.bypassCache),
+        bypassCache: enforceBypassCache(authCtx, body.bypassCache),
       });
+      if (authCtx.user?.id) recordUserUsage(authCtx.user.id, 'ads_lookup', 1);
       sendJson(res, 200, {
         ok: true,
         items: hist.items || [],
@@ -2106,33 +2815,74 @@ const server = http.createServer(async (req, res) => {
 
     // 2.10b. GA4 Custom Report Explorer, Metadata, Compatibility & Saved Reports CRUD
     if (method === 'GET' && pathname === '/api/ga4/metadata') {
+      requirePerm(authCtx, 'ga4', 'Báo cáo Tùy chỉnh GA4');
       const accountId = String(url.searchParams.get('accountId') || '').trim();
       const propertyId = String(url.searchParams.get('propertyId') || '').trim();
-      const bypassCache = url.searchParams.get('bypassCache') === '1';
+      if (!isGa4RequestAllowedForUser(authCtx, propertyId, accountId)) {
+        throw new HttpError(403, 'Tài khoản của bạn không có quyền xem GA4 Property này.');
+      }
+      const bypassCache = enforceBypassCache(authCtx, url.searchParams.get('bypassCache') === '1');
       const metadata = await fetchGa4PropertyMetadata({ accountId, propertyId, bypassCache });
       sendJson(res, 200, { ok: true, metadata });
       return;
     }
 
     if (method === 'POST' && pathname === '/api/ga4/check-compatibility') {
+      requirePerm(authCtx, 'ga4', 'Báo cáo Tùy chỉnh GA4');
       const body = await readJsonBody(req);
+      if (!isGa4RequestAllowedForUser(authCtx, body.propertyId, body.accountId)) {
+        throw new HttpError(403, 'Tài khoản của bạn không có quyền xem GA4 Property này.');
+      }
       const result = await checkGa4Compatibility(body);
       sendJson(res, 200, { ok: true, ...result });
       return;
     }
 
     if (method === 'POST' && pathname === '/api/ga4/custom-report') {
+      requirePerm(authCtx, 'ga4', 'Báo cáo Tùy chỉnh GA4');
       const body = await readJsonBody(req);
-      const report = await runGa4CustomReport(body);
+      if (!isGa4RequestAllowedForUser(authCtx, body.propertyId, body.accountId)) {
+        throw new HttpError(403, 'Tài khoản của bạn không có quyền xem GA4 Property này.');
+      }
+      if (!authCtx.isAdmin && !authCtx.user?.permissions?.canViewGa4Revenue && Array.isArray(body.metrics)) {
+        body.metrics = body.metrics.filter((m) => !/revenue/i.test(String(m || '')));
+        if (body.metrics.length === 0) body.metrics = ['sessions'];
+      }
+      body.bypassCache = enforceBypassCache(authCtx, body.bypassCache);
+      const rawReport = await runGa4CustomReport(body);
+      const report = stripGa4RevenueIfNeeded(rawReport, authCtx);
+      if (authCtx.user?.id) recordUserUsage(authCtx.user.id, 'ga4_query', 1);
+      const sp = providersFor(authCtx);
       sendJson(res, 200, {
         ok: true,
         report,
-        ga4: getGa4Status(),
+        ga4: sp.ga4,
+      });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/ga4/lookup-urls') {
+      requirePerm(authCtx, 'ga4', 'Google Analytics 4 (GA4)');
+      const body = await readJsonBody(req);
+      if (!isGa4RequestAllowedForUser(authCtx, body.propertyId, body.accountId)) {
+        throw new HttpError(403, 'Tài khoản của bạn không có quyền xem GA4 Property này.');
+      }
+      body.bypassCache = enforceBypassCache(authCtx, body.bypassCache);
+      const rawRes = await lookupGa4UrlList(body);
+      const result = stripGa4RevenueIfNeeded(rawRes, authCtx);
+      if (authCtx.user?.id) recordUserUsage(authCtx.user.id, 'ga4_query', 1);
+      const sp = providersFor(authCtx);
+      sendJson(res, 200, {
+        ok: true,
+        result,
+        ga4: sp.ga4,
+        providers: sp,
       });
       return;
     }
 
     if (method === 'GET' && pathname === '/api/ga4/saved-reports') {
+      requirePerm(authCtx, 'ga4', 'Báo cáo Tùy chỉnh GA4');
       sendJson(res, 200, {
         ok: true,
         savedReports: listGa4SavedReports(),
@@ -2141,6 +2891,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (method === 'POST' && pathname === '/api/ga4/saved-reports') {
+      requireAdmin(authCtx);
       const body = await readJsonBody(req);
       const savedReport = saveGa4SavedReport(body);
       sendJson(res, 201, {
@@ -2155,6 +2906,7 @@ const server = http.createServer(async (req, res) => {
     if (ga4SavedRepMatch) {
       const repId = ga4SavedRepMatch[1];
       if (method === 'GET') {
+        requirePerm(authCtx, 'ga4', 'Báo cáo Tùy chỉnh GA4');
         const found = getGa4SavedReport(repId);
         if (!found) {
           sendJson(res, 404, { ok: false, message: 'Không tìm thấy bảng báo cáo đã lưu này.' });
@@ -2164,6 +2916,7 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       if (method === 'PATCH') {
+        requireAdmin(authCtx);
         const body = await readJsonBody(req);
         const existing = getGa4SavedReport(repId);
         if (!existing) {
@@ -2186,6 +2939,7 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       if (method === 'DELETE') {
+        requireAdmin(authCtx);
         deleteGa4SavedReport(repId);
         sendJson(res, 200, {
           ok: true,
@@ -2197,24 +2951,58 @@ const server = http.createServer(async (req, res) => {
 
     // 2.10c. Full-Funnel GSC × GA4 Matrix, Weekly AI Growth Audit & Long-Term Analytics Snapshots
     if (method === 'POST' && pathname === '/api/ga4/full-funnel') {
+      requirePerm(authCtx, 'fullFunnel', 'Toàn Phễu GSC × GA4');
       const body = await readJsonBody(req);
-      const report = await analyzeFullFunnelGscGa4(body);
+      if (
+        !isGscRequestAllowedForUser(authCtx, body.gscSiteUrl, body.gscAccountId) ||
+        !isGa4RequestAllowedForUser(authCtx, body.ga4PropertyId, body.ga4AccountId)
+      ) {
+        throw new HttpError(403, 'Tài khoản của bạn không có quyền xem cặp Website GSC / GA4 Property này.');
+      }
+      body.bypassCache = enforceBypassCache(authCtx, body.bypassCache);
+      const rawRep = await analyzeFullFunnelGscGa4(body);
+      const report = stripGa4RevenueIfNeeded(rawRep, authCtx);
+      if (authCtx.user?.id) recordUserUsage(authCtx.user.id, 'ga4_query', 1);
       sendJson(res, 200, {
         ok: true,
         report,
-        providers: buildProvidersSnapshot(),
+        providers: providersFor(authCtx),
+      });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/ga4/full-funnel/lookup-urls') {
+      requirePerm(authCtx, 'fullFunnel', 'Toàn Phễu GSC × GA4');
+      const body = await readJsonBody(req);
+      if (
+        !isGscRequestAllowedForUser(authCtx, body.gscSiteUrl, body.gscAccountId) ||
+        !isGa4RequestAllowedForUser(authCtx, body.ga4PropertyId, body.ga4AccountId)
+      ) {
+        throw new HttpError(403, 'Tài khoản của bạn không có quyền xem cặp Website GSC / GA4 Property này.');
+      }
+      body.bypassCache = enforceBypassCache(authCtx, body.bypassCache);
+      const rawRes = await lookupFullFunnelUrlList(body);
+      const result = stripGa4RevenueIfNeeded(rawRes, authCtx);
+      if (authCtx.user?.id) recordUserUsage(authCtx.user.id, 'ga4_query', 1);
+      sendJson(res, 200, {
+        ok: true,
+        result,
+        providers: providersFor(authCtx),
       });
       return;
     }
 
     if (method === 'POST' && pathname === '/api/ga4/full-funnel/ai-audit') {
+      requirePerm(authCtx, 'fullFunnel', 'Toàn Phễu GSC × GA4');
+      requirePerm(authCtx, 'aiFeatures', 'AI Kiểm Toán Tuần');
       const body = await readJsonBody(req);
       const audit = await runFullFunnelWeeklyAiAudit(body);
+      if (authCtx.user?.id) recordUserUsage(authCtx.user.id, 'gemini_ai', 1);
       sendJson(res, 200, {
         ok: true,
         audit,
-        geminiPool: getGeminiPoolOverview(),
-        providers: buildProvidersSnapshot(),
+        geminiPool: authCtx.isAdmin ? getGeminiPoolOverview() : undefined,
+        providers: providersFor(authCtx),
       });
       return;
     }
@@ -2223,12 +3011,13 @@ const server = http.createServer(async (req, res) => {
       const svc = String(url.searchParams.get('service') || '').trim();
       sendJson(res, 200, {
         ok: true,
-        snapshots: listAnalyticsSnapshots(svc),
+        snapshots: filterSnapshotsForCtx(listAnalyticsSnapshots(svc), authCtx),
       });
       return;
     }
 
     if (method === 'POST' && pathname === '/api/analytics/snapshots') {
+      requireAdmin(authCtx);
       const body = await readJsonBody(req);
       const created = saveAnalyticsSnapshot(body);
       sendJson(res, 201, {
@@ -2248,35 +3037,706 @@ const server = http.createServer(async (req, res) => {
           sendJson(res, 404, { ok: false, message: 'Không tìm thấy bản lưu Snapshot này.' });
           return;
         }
-        sendJson(res, 200, { ok: true, snapshot: snap });
+        if (filterSnapshotsForCtx([snap], authCtx).length === 0) {
+          throw new HttpError(403, 'Tài khoản của bạn không có quyền xem bản lưu Snapshot này.');
+        }
+        sendJson(res, 200, { ok: true, snapshot: stripGa4RevenueIfNeeded(snap, authCtx) });
         return;
       }
       if (method === 'PATCH') {
+        requireAdmin(authCtx);
         const body = await readJsonBody(req);
         const snapshots = renameAnalyticsSnapshot(snapId, body.periodLabel);
         sendJson(res, 200, { ok: true, snapshots });
         return;
       }
       if (method === 'DELETE') {
+        requireAdmin(authCtx);
         deleteAnalyticsSnapshot(snapId);
         sendJson(res, 200, { ok: true, snapshots: listAnalyticsSnapshots('') });
         return;
       }
     }
 
-    // 2.11. Persistent Quick Gemini AI Floating Chat Widget Endpoints
+    // 2.10d. YouTube Keyword Research (YouTube Suggest VN × Google Ads × Optional YouTube Data API v3)
+    if (method === 'GET' && pathname === '/api/youtube/status') {
+      const sp = providersFor(authCtx);
+      sendJson(res, 200, {
+        ok: true,
+        youtube: sp.youtube,
+        providers: sp,
+      });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/youtube/save-key') {
+      requireAdmin(authCtx);
+      const body = await readJsonBody(req);
+      const saved = await testAndSaveYouTubeApiKey(body.apiKey || '', {
+        save: body.save !== false,
+        label: body.label || '',
+      });
+      sendJson(res, 200, {
+        ...saved,
+        providers: providersFor(authCtx),
+      });
+      return;
+    }
+
+    // YouTube Data API v3 Multi-Key Pool & Exact Unit Ledger Management (Admin-Only)
+    if (method === 'GET' && pathname === '/api/youtube/accounts') {
+      requireAdmin(authCtx);
+      sendJson(res, 200, {
+        ok: true,
+        youtubePool: getYouTubePoolOverview(),
+        providers: buildProvidersSnapshot(),
+      });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/youtube/accounts') {
+      requireAdmin(authCtx);
+      const body = await readJsonBody(req);
+      const label = String(body.label || '').trim() || 'YouTube API Key';
+      const apiKey = String(body.apiKey || '').trim();
+      const dailyLimit = body.dailyLimit !== undefined ? Number(body.dailyLimit) : 10000;
+      if (!apiKey) throw new Error('Vui lòng nhập mã YOUTUBE_API_KEY (AIzaSy...).');
+      const verifyRes = await verifyAndSyncYouTubeKey({
+        label,
+        apiKey,
+        dailyLimit,
+        setAsPrimary: body.setAsPrimary !== undefined ? Boolean(body.setAsPrimary) : undefined,
+      });
+      sendJson(res, 200, {
+        ok: true,
+        verified: verifyRes.ok,
+        verifyError: verifyRes.error || '',
+        account: verifyRes.account,
+        youtubePool: getYouTubePoolOverview(),
+        providers: buildProvidersSnapshot(),
+      });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/youtube/accounts/scan') {
+      requireAdmin(authCtx);
+      const body = await readJsonBody(req);
+      if (body.id) {
+        const single = await verifyAndSyncYouTubeKey({ id: body.id });
+        sendJson(res, 200, {
+          ok: true,
+          scannedCount: 1,
+          singleResult: single,
+          youtubePool: getYouTubePoolOverview(),
+          providers: buildProvidersSnapshot(),
+        });
+        return;
+      }
+      const batch = await scanAllYouTubeAccounts();
+      sendJson(res, 200, {
+        ok: true,
+        scannedCount: batch.scannedCount,
+        okCount: batch.okCount,
+        youtubePool: getYouTubePoolOverview(),
+        providers: buildProvidersSnapshot(),
+      });
+      return;
+    }
+
+    const ytKeyAccMatch = pathname.match(/^\/api\/youtube\/accounts\/([a-zA-Z0-9_-]+)$/);
+    if (ytKeyAccMatch) {
+      requireAdmin(authCtx);
+      const accId = ytKeyAccMatch[1];
+      if (method === 'PATCH') {
+        const body = await readJsonBody(req);
+        if (body.setPrimary) {
+          setPrimaryYouTubeAccount(accId);
+          syncPrimaryYouTubeKeyToEnv();
+        } else {
+          const existing = getYouTubeAccountById(accId, true);
+          if (!existing) {
+            sendJson(res, 404, { ok: false, message: 'Không tìm thấy khóa YouTube này.' });
+            return;
+          }
+          upsertYouTubeAccount({
+            id: accId,
+            label: body.label !== undefined ? body.label : existing.label,
+            apiKey: existing.apiKey,
+            dailyLimit: body.dailyLimit !== undefined ? Number(body.dailyLimit) : existing.dailyLimit,
+            todayUnits: body.todayUnits !== undefined ? Number(body.todayUnits) : undefined,
+            status: body.resetQuota ? 'active' : body.status !== undefined ? body.status : existing.status,
+            resetQuota: Boolean(body.resetQuota),
+          });
+          syncPrimaryYouTubeKeyToEnv();
+        }
+        sendJson(res, 200, {
+          ok: true,
+          youtubePool: getYouTubePoolOverview(),
+          providers: buildProvidersSnapshot(),
+        });
+        return;
+      }
+      if (method === 'DELETE') {
+        deleteYouTubeAccount(accId);
+        syncPrimaryYouTubeKeyToEnv();
+        sendJson(res, 200, {
+          ok: true,
+          youtubePool: getYouTubePoolOverview(),
+          providers: buildProvidersSnapshot(),
+        });
+        return;
+      }
+    }
+
+    // SerpApi Multi-Key Pool Management for Google Ads Transparency Center (Admin-Only)
+    if (method === 'GET' && pathname === '/api/serpapi/accounts') {
+      requireAdmin(authCtx);
+      sendJson(res, 200, {
+        ok: true,
+        serpapiPool: getSerpApiPoolOverview(),
+        providers: buildProvidersSnapshot(),
+      });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/serpapi/accounts') {
+      requireAdmin(authCtx);
+      const body = await readJsonBody(req);
+      const label = String(body.label || '').trim();
+      const apiKey = String(body.apiKey || '').trim();
+      if (!apiKey) throw new Error('Vui lòng dán mã SERPAPI_API_KEY từ trang Dashboard SerpApi.');
+      const verifyRes = await verifyAndSyncSerpApiKey({
+        label,
+        apiKey,
+        setAsPrimary: body.setAsPrimary !== undefined ? Boolean(body.setAsPrimary) : undefined,
+      });
+      sendJson(res, 200, {
+        ok: true,
+        verified: verifyRes.ok,
+        verifyError: verifyRes.error || '',
+        account: verifyRes.account,
+        serpapiPool: getSerpApiPoolOverview(),
+        providers: buildProvidersSnapshot(),
+      });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/serpapi/accounts/scan') {
+      requireAdmin(authCtx);
+      const body = await readJsonBody(req);
+      if (body.id) {
+        const single = await verifyAndSyncSerpApiKey({ id: body.id });
+        sendJson(res, 200, {
+          ok: true,
+          scannedCount: 1,
+          singleResult: single,
+          serpapiPool: getSerpApiPoolOverview(),
+          providers: buildProvidersSnapshot(),
+        });
+        return;
+      }
+      const batch = await scanAllSerpApiAccounts();
+      sendJson(res, 200, {
+        ok: true,
+        scannedCount: batch.scannedCount,
+        okCount: batch.okCount,
+        serpapiPool: getSerpApiPoolOverview(),
+        providers: buildProvidersSnapshot(),
+      });
+      return;
+    }
+
+    const serpApiAccMatch = pathname.match(/^\/api\/serpapi\/accounts\/([a-zA-Z0-9_-]+)$/);
+    if (serpApiAccMatch) {
+      requireAdmin(authCtx);
+      const accId = serpApiAccMatch[1];
+      if (method === 'PATCH') {
+        const body = await readJsonBody(req);
+        if (body.setPrimary) {
+          setPrimarySerpApiAccount(accId);
+          syncPrimarySerpApiKeyToEnv();
+        } else {
+          const existing = getSerpApiAccountById(accId, true);
+          if (!existing) {
+            sendJson(res, 404, { ok: false, message: 'Không tìm thấy khóa SerpApi này.' });
+            return;
+          }
+          upsertSerpApiAccount({
+            id: accId,
+            label: body.label !== undefined ? body.label : existing.label,
+            apiKey: existing.apiKey,
+            status: body.status !== undefined ? body.status : existing.status,
+          });
+          syncPrimarySerpApiKeyToEnv();
+        }
+        sendJson(res, 200, {
+          ok: true,
+          serpapiPool: getSerpApiPoolOverview(),
+          providers: buildProvidersSnapshot(),
+        });
+        return;
+      }
+      if (method === 'DELETE') {
+        deleteSerpApiAccount(accId);
+        syncPrimarySerpApiKeyToEnv();
+        sendJson(res, 200, {
+          ok: true,
+          serpapiPool: getSerpApiPoolOverview(),
+          providers: buildProvidersSnapshot(),
+        });
+        return;
+      }
+    }
+
+    // In-App Google Ads Transparency Center Queries (via SerpApi, 7d/30d SQLite Brotli Cache + 30d History Auto-Dedup)
+    if (method === 'POST' && pathname === '/api/youtube/ads-transparency/search') {
+      enforceYtSerpQuota(authCtx);
+      const body = await readJsonBody(req);
+      const wantBypass = enforceBypassCache(authCtx, body.bypassCache);
+      body.bypassCache = wantBypass;
+
+      const normAdsText = (raw = '') => {
+        const s = String(raw || '').trim();
+        if (!s) return '';
+        if (/^https?:\/\//i.test(s) || /^www\.[a-z0-9-]+\.[a-z]{2,}/i.test(s)) {
+          try {
+            const u = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`);
+            const host = u.hostname.toLowerCase().replace(/^www\./, '');
+            if (host && host.includes('.')) return host;
+          } catch {}
+        }
+        return s.toLowerCase();
+      };
+      const cleanAdvIdSig = String(body.advertiserId || '').trim().toUpperCase();
+      const cleanTextSig = cleanAdvIdSig ? '' : normAdsText(body.text || '');
+      const cleanRegSig = ['anywhere', 'all', 'global'].includes(String(body.region || '').trim().toLowerCase())
+        ? 'anywhere'
+        : String(body.region || '2704').trim();
+      const cleanPlatSig = String(body.platform || '').trim().toUpperCase() || 'ALL';
+      const cleanFmtSig = String(body.creativeFormat || '').trim().toLowerCase() || 'all';
+      const querySig = `${cleanAdvIdSig}|${cleanTextSig}|${cleanRegSig}|${cleanPlatSig}|${cleanFmtSig}`;
+      const isFirstPage = !String(body.nextPageToken || '').trim();
+
+      // 1) Auto-restore from saved History (<= 30 days) on identical first-page lookup so duplicate queries cost 0 SerpApi credits!
+      if (isFirstPage && !wantBypass && (cleanAdvIdSig || cleanTextSig)) {
+        const histHit = authCtx.isAdmin
+          ? findMatchingYouTubeHistoryEntry('ads_transparency', querySig, 30 * 86_400_000)
+          : findMatchingTeamYouTubeHistoryEntry(authCtx.user.id, 'ads_transparency', querySig, 30 * 86_400_000);
+        if (histHit?.payload) {
+          sendJson(res, 200, {
+            ok: true,
+            result: {
+              ...histHit.payload,
+              fromCache: true,
+              cacheTier: 'history',
+              restoredFromHistory: true,
+              elapsedMs: 1,
+            },
+            historyEntry: {
+              id: histHit.id,
+              mode: histHit.mode,
+              queryLabel: histHit.queryLabel,
+              meta: histHit.meta,
+              itemCount: histHit.itemCount,
+              createdAt: histHit.createdAt,
+            },
+            history: listYouTubeHistoryForCtx(authCtx, 300),
+            providers: providersFor(authCtx),
+          });
+          return;
+        }
+      }
+
+      const result = await searchAdsTransparency(body);
+      if (authCtx.user?.id && !result?.fromCache) {
+        recordUserUsage(authCtx.user.id, 'yt_serp', 1);
+      }
+
+      let historyEntry = null;
+      if (isFirstPage && !body.skipHistory && (cleanAdvIdSig || cleanTextSig)) {
+        const primaryAdvName = result?.advertisers?.[0]?.advertiser || '';
+        const qLabel = cleanAdvIdSig
+          ? primaryAdvName
+            ? `${primaryAdvName} (${cleanAdvIdSig})`
+            : cleanAdvIdSig
+          : result?.query?.text || String(body.text || '').trim();
+        const adsMeta = {
+          querySig,
+          text: result?.query?.text || '',
+          advertiserId: result?.query?.advertiserId || '',
+          region: result?.query?.region || cleanRegSig,
+          platform: result?.query?.platform || cleanPlatSig,
+          creativeFormat: result?.query?.creativeFormat || cleanFmtSig,
+          totalResults: Number(result?.summary?.totalResults || 0),
+          videoCount: Number(result?.summary?.videoCount || 0),
+          imageCount: Number(result?.summary?.imageCount || 0),
+          textCount: Number(result?.summary?.textCount || 0),
+          advertiserCount: Number(result?.summary?.advertiserCount || 0),
+          longestRunningDays: Number(result?.summary?.longestRunningDays || 0),
+        };
+        const itemCount = Array.isArray(result?.items) ? result.items.length : 0;
+
+        // Upsert in place if same querySig already exists in history so history stays deduplicated & fresh
+        const existingSame = authCtx.isAdmin
+          ? findMatchingYouTubeHistoryEntry('ads_transparency', querySig, Infinity)
+          : findMatchingTeamYouTubeHistoryEntry(authCtx.user.id, 'ads_transparency', querySig, Infinity);
+        if (existingSame) {
+          const nowTs = Date.now();
+          if (authCtx.isAdmin) {
+            updateYouTubeHistoryPayload(existingSame.id, result, {
+              itemCount,
+              meta: adsMeta,
+              queryLabel: qLabel,
+              createdAt: nowTs,
+            });
+          } else {
+            updateTeamYouTubeHistoryPayload(existingSame.id, authCtx.user.id, result, false, {
+              itemCount,
+              meta: adsMeta,
+              queryLabel: qLabel,
+              createdAt: nowTs,
+            });
+          }
+          historyEntry = {
+            id: existingSame.id,
+            mode: 'ads_transparency',
+            queryLabel: qLabel,
+            meta: adsMeta,
+            itemCount,
+            createdAt: nowTs,
+          };
+        } else {
+          const ythObj = {
+            mode: 'ads_transparency',
+            queryLabel: qLabel,
+            meta: adsMeta,
+            itemCount,
+            payload: result,
+          };
+          historyEntry = authCtx.isAdmin
+            ? saveYouTubeHistoryEntry(ythObj)
+            : saveTeamYouTubeHistoryEntry(authCtx.user.id, authCtx.user.username, ythObj);
+        }
+      }
+
+      sendJson(res, 200, {
+        ok: true,
+        result,
+        historyEntry,
+        history: listYouTubeHistoryForCtx(authCtx, 300),
+        providers: providersFor(authCtx),
+      });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/youtube/ads-transparency/details') {
+      enforceYtSerpQuota(authCtx);
+      const body = await readJsonBody(req);
+      body.bypassCache = enforceBypassCache(authCtx, body.bypassCache);
+      const details = await fetchAdCreativeDetails(body);
+      if (authCtx.user?.id && !details?.fromCache) {
+        recordUserUsage(authCtx.user.id, 'yt_serp', 1);
+      }
+      sendJson(res, 200, {
+        ok: true,
+        details,
+        providers: providersFor(authCtx),
+      });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/youtube/discover') {
+      requirePerm(authCtx, 'youtube', 'Từ khóa YouTube');
+      const body = await readJsonBody(req);
+      const result = await discoverYouTubeKeywords(body);
+      if (authCtx.user?.id) recordUserUsage(authCtx.user.id, 'yt_discover', 1);
+      let historyEntry = null;
+      if (result?.items?.length > 0 && !body.skipHistory) {
+        const seedArr = Array.isArray(body.seeds) ? body.seeds : String(body.seeds || '').split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean);
+        const firstSeed = seedArr[0] || result.items[0]?.keyword || 'YouTube';
+        const qLabel = seedArr.length > 1 ? `${firstSeed} (+${seedArr.length - 1})` : firstSeed;
+        const ythObj = {
+          mode: result.mode || 'expand',
+          queryLabel: qLabel,
+          meta: {
+            depth: result.depth,
+            directSuggestCount: result.summary?.directSuggestCount || 0,
+            totalGoogleVol: result.summary?.totalGoogleVol || 0,
+            totalEstYtVol: result.summary?.totalEstYtVol || 0,
+          },
+          itemCount: result.items.length,
+          payload: result,
+        };
+        historyEntry = authCtx.isAdmin
+          ? saveYouTubeHistoryEntry(ythObj)
+          : saveTeamYouTubeHistoryEntry(authCtx.user.id, authCtx.user.username, ythObj);
+      }
+      sendJson(res, 200, {
+        ok: true,
+        result,
+        historyEntry,
+        history: listYouTubeHistoryForCtx(authCtx, 300),
+        providers: providersFor(authCtx),
+      });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/youtube/serp') {
+      enforceYtSerpQuota(authCtx);
+      const body = await readJsonBody(req);
+      body.bypassCache = enforceBypassCache(authCtx, body.bypassCache);
+      const serp = await analyzeYouTubeKeywordSerp(body);
+      if (authCtx.user?.id && !serp?.fromCache) {
+        recordUserUsage(authCtx.user.id, 'yt_serp', 1);
+      }
+      sendJson(res, 200, {
+        ok: true,
+        serp,
+        providers: providersFor(authCtx),
+      });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/youtube/channel-outliers') {
+      requirePerm(authCtx, 'youtube', 'Từ khóa YouTube');
+      const body = await readJsonBody(req);
+      body.bypassCache = enforceBypassCache(authCtx, body.bypassCache);
+      const result = await analyzeYouTubeChannelOutliers(body);
+      if (authCtx.user?.id) recordUserUsage(authCtx.user.id, 'yt_discover', 1);
+      let historyEntry = null;
+      if (result?.videos?.length > 0 && !body.skipHistory) {
+        const ythObj = {
+          mode: 'channel_outlier',
+          queryLabel: `${result.channel?.title || body.channelInput} (${result.channel?.customUrl || result.channel?.id || ''})`.trim(),
+          meta: {
+            channelId: result.channel?.id || '',
+            subscribers: result.channel?.subscribers || 0,
+            outlier2xCount: result.summary?.outlier2xCount || 0,
+            maxOutlierMultiplier: result.summary?.maxOutlierMultiplier || 0,
+          },
+          itemCount: result.videos.length,
+          payload: result,
+        };
+        historyEntry = authCtx.isAdmin
+          ? saveYouTubeHistoryEntry(ythObj)
+          : saveTeamYouTubeHistoryEntry(authCtx.user.id, authCtx.user.username, ythObj);
+      }
+      sendJson(res, 200, {
+        ok: true,
+        result,
+        historyEntry,
+        history: listYouTubeHistoryForCtx(authCtx, 300),
+        providers: providersFor(authCtx),
+      });
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/api/youtube/history') {
+      requirePerm(authCtx, 'youtube', 'Từ khóa YouTube');
+      sendJson(res, 200, {
+        ok: true,
+        history: listYouTubeHistoryForCtx(authCtx, 500),
+      });
+      return;
+    }
+
+    if (method === 'DELETE' && pathname === '/api/youtube/history') {
+      requirePerm(authCtx, 'youtube', 'Từ khóa YouTube');
+      const mode = String(url.searchParams.get('mode') || 'all').trim();
+      const history = authCtx.isAdmin
+        ? clearYouTubeHistory(mode)
+        : clearTeamYouTubeHistory(authCtx.user.id, mode);
+      sendJson(res, 200, {
+        ok: true,
+        history,
+      });
+      return;
+    }
+
+    const ytHistMatch = pathname.match(/^\/api\/youtube\/history\/([a-zA-Z0-9_-]+)$/);
+    if (ytHistMatch) {
+      requirePerm(authCtx, 'youtube', 'Từ khóa YouTube');
+      const hId = ytHistMatch[1];
+      const isTeamYtId = hId.startsWith('tyh_');
+      if (method === 'GET') {
+        const entry =
+          !authCtx.isAdmin || isTeamYtId
+            ? getTeamYouTubeHistoryEntry(hId, authCtx.user.id, authCtx.isAdmin)
+            : getYouTubeHistoryEntry(hId);
+        if (!entry) {
+          sendJson(res, 404, { ok: false, message: 'Không tìm thấy phiên lịch sử YouTube này.' });
+          return;
+        }
+        sendJson(res, 200, { ok: true, entry });
+        return;
+      }
+      if (method === 'PATCH') {
+        const body = await readJsonBody(req);
+        if (body.payload) {
+          const opts = {
+            itemCount: body.itemCount,
+            meta: body.meta,
+            queryLabel: body.queryLabel,
+          };
+          if (!authCtx.isAdmin || isTeamYtId) {
+            updateTeamYouTubeHistoryPayload(hId, authCtx.user.id, body.payload, authCtx.isAdmin, opts);
+          } else {
+            updateYouTubeHistoryPayload(hId, body.payload, opts);
+          }
+        }
+        sendJson(res, 200, { ok: true, history: listYouTubeHistoryForCtx(authCtx, 300) });
+        return;
+      }
+      if (method === 'DELETE') {
+        const history =
+          !authCtx.isAdmin || isTeamYtId
+            ? deleteTeamYouTubeHistoryEntry(hId, authCtx.user.id, authCtx.isAdmin)
+            : deleteYouTubeHistoryEntry(hId);
+        sendJson(res, 200, { ok: true, history });
+        return;
+      }
+    }
+
+    // 2.10B. Own YouTube Channel Analytics (YouTube Analytics API v2 + Multi-Gmail OAuth)
+    if (method === 'GET' && pathname === '/api/youtube/analytics/status') {
+      const sp = providersFor(authCtx);
+      sendJson(res, 200, {
+        ok: true,
+        youtubeAnalytics: sp.youtubeAnalytics,
+        providers: sp,
+      });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/youtube/analytics/accounts/sync') {
+      const body = await readJsonBody(req);
+      let syncError = '';
+      if (body.accountId) {
+        enforceOAuthAccountOwnership(authCtx, 'yt_analytics', body.accountId);
+        await syncYouTubeOwnedChannels(body.accountId);
+      } else if (authCtx.isAdmin) {
+        const accs = [
+          ...listGoogleOAuthAccounts('yt_analytics', { includeTokens: false }),
+          ...listTeamOAuthAccounts('yt_analytics', { includeTokens: false }),
+        ];
+        for (const a of accs) {
+          try {
+            await syncYouTubeOwnedChannels(a.id);
+          } catch (err) {
+            syncError = err.message;
+          }
+        }
+      } else {
+        if (!canUserSelfConnectService(authCtx, 'yt_analytics')) {
+          throw new HttpError(403, 'Tài khoản của bạn không có quyền đồng bộ kênh YouTube.');
+        }
+        const ownAccs = listTeamOAuthAccounts('yt_analytics', { ownerUserId: authCtx.user.id, includeTokens: false });
+        for (const a of ownAccs) {
+          try {
+            await syncYouTubeOwnedChannels(a.id);
+          } catch (err) {
+            syncError = err.message;
+          }
+        }
+      }
+      const sp = providersFor(authCtx);
+      sendJson(res, 200, {
+        ok: true,
+        syncError,
+        youtubeAnalytics: sp.youtubeAnalytics,
+        providers: sp,
+      });
+      return;
+    }
+
+    const ytAccMatch = pathname.match(/^\/api\/youtube\/analytics\/accounts\/([a-zA-Z0-9_-]+)$/);
+    if (ytAccMatch) {
+      const accId = ytAccMatch[1];
+      enforceOAuthAccountOwnership(authCtx, 'yt_analytics', accId);
+      if (method === 'PATCH') {
+        const body = await readJsonBody(req);
+        if (body.setPrimary) {
+          if (isTeamOAuthAccountId(accId)) {
+            const target = getTeamOAuthAccountById(accId, { includeTokens: false });
+            if (target) setPrimaryTeamOAuthAccount(target.ownerUserId, 'yt_analytics', accId);
+          } else {
+            setPrimaryGoogleOAuthAccount('yt_analytics', accId);
+          }
+        }
+        const sp = providersFor(authCtx);
+        sendJson(res, 200, {
+          ok: true,
+          youtubeAnalytics: sp.youtubeAnalytics,
+          providers: sp,
+        });
+        return;
+      }
+      if (method === 'DELETE') {
+        if (isTeamOAuthAccountId(accId)) {
+          deleteTeamOAuthAccount(accId, { ownerUserId: authCtx.user?.id || '', isAdmin: authCtx.isAdmin });
+        } else {
+          deleteGoogleOAuthAccount(accId);
+        }
+        const sp = providersFor(authCtx);
+        sendJson(res, 200, {
+          ok: true,
+          youtubeAnalytics: sp.youtubeAnalytics,
+          providers: sp,
+        });
+        return;
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/youtube/analytics/analyze') {
+      requirePerm(authCtx, 'youtubeAnalytics', 'Kênh YouTube của tôi (Analytics)');
+      const body = await readJsonBody(req);
+      if (!isYtRequestAllowedForUser(authCtx, body.channelId, body.accountId)) {
+        throw new HttpError(403, 'Tài khoản của bạn không có quyền xem Kênh YouTube này.');
+      }
+      body.bypassCache = enforceBypassCache(authCtx, body.bypassCache);
+      const report = await analyzeOwnYouTubeChannel(body);
+      const isOwnAcc = isTeamOAuthAccountId(report?.account?.id || body.accountId || '');
+      sendJson(res, 200, {
+        ok: true,
+        report:
+          authCtx.isAdmin || isOwnAcc
+            ? report
+            : { ...report, account: { id: report.account?.id || '', email: 'Admin cấp quyền' } },
+        providers: providersFor(authCtx),
+      });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/youtube/analytics/video-terms') {
+      requirePerm(authCtx, 'youtubeAnalytics', 'Kênh YouTube của tôi (Analytics)');
+      const body = await readJsonBody(req);
+      if (!isYtRequestAllowedForUser(authCtx, body.channelId, body.accountId)) {
+        throw new HttpError(403, 'Tài khoản của bạn không có quyền xem Kênh YouTube này.');
+      }
+      body.bypassCache = enforceBypassCache(authCtx, body.bypassCache);
+      const data = await fetchOwnVideoSearchTerms(body);
+      sendJson(res, 200, {
+        ok: true,
+        data,
+      });
+      return;
+    }
+
+    // 2.11. Persistent Quick Gemini AI Floating Chat Widget Endpoints (Strictly Isolated Per User)
     if (method === 'GET' && pathname === '/api/gemini/chat/init') {
+      requirePerm(authCtx, 'aiFeatures', 'Hộp Chat Gemini AI');
       const requestedId = String(url.searchParams.get('threadId') || '').trim();
       const forceModels = url.searchParams.get('refreshModels') === '1';
       const models = await listSelectableGeminiChatModels(forceModels);
       const defaultModel = getGeminiStatus().activeModel || DEFAULT_GEMINI_MODEL;
-      deleteAiChatThread(''); // Clean up any legacy 0-message shell rows
+      if (authCtx.isAdmin) deleteAiChatThread('');
+      else deleteTeamAiChatThread('', authCtx.user.id);
+
       let activeThread = null;
       if (requestedId !== '__draft__') {
-        activeThread = getAiChatThread(requestedId);
-        if (!activeThread && requestedId) {
-          activeThread = getAiChatThread('');
-        }
+        activeThread = authCtx.isAdmin
+          ? getAiChatThread(requestedId) || (requestedId ? getAiChatThread('') : null)
+          : getTeamAiChatThread(requestedId, authCtx.user.id) || (requestedId ? getTeamAiChatThread('', authCtx.user.id) : null);
       }
       if (!activeThread) {
         activeThread = {
@@ -2289,19 +3749,21 @@ const server = http.createServer(async (req, res) => {
       }
       sendJson(res, 200, {
         ok: true,
-        gemini: getGeminiStatus(),
-        geminiPool: getGeminiPoolOverview(),
+        gemini: authCtx.isAdmin ? getGeminiStatus() : { configured: getGeminiStatus().configured, activeModel: defaultModel },
+        geminiPool: authCtx.isAdmin ? getGeminiPoolOverview() : undefined,
         models,
         activeThread,
-        threads: listAiChatThreads(30),
+        threads: authCtx.isAdmin ? listAiChatThreads(30) : listTeamAiChatThreads(authCtx.user.id, 30),
       });
       return;
     }
 
     if (method === 'POST' && pathname === '/api/gemini/chat/new') {
+      requirePerm(authCtx, 'aiFeatures', 'Hộp Chat Gemini AI');
       const body = await readJsonBody(req);
       const chosenModel = String(body.model || getGeminiStatus().activeModel || DEFAULT_GEMINI_MODEL).trim();
-      deleteAiChatThread('');
+      if (authCtx.isAdmin) deleteAiChatThread('');
+      else deleteTeamAiChatThread('', authCtx.user.id);
       sendJson(res, 200, {
         ok: true,
         activeThread: {
@@ -2311,12 +3773,13 @@ const server = http.createServer(async (req, res) => {
           messages: [],
           messageCount: 0,
         },
-        threads: listAiChatThreads(30),
+        threads: authCtx.isAdmin ? listAiChatThreads(30) : listTeamAiChatThreads(authCtx.user.id, 30),
       });
       return;
     }
 
     if (method === 'POST' && pathname === '/api/gemini/chat/send') {
+      requirePerm(authCtx, 'aiFeatures', 'Hộp Chat Gemini AI');
       const body = await readJsonBody(req);
       const userMessage = String(body.message || '').trim();
       if (!userMessage) {
@@ -2326,7 +3789,11 @@ const server = http.createServer(async (req, res) => {
       const pageContext = body.pageContext ? String(body.pageContext) : '';
       const reqThreadId =
         body.threadId && String(body.threadId).trim() !== '__draft__' ? String(body.threadId).trim() : '';
-      const existing = reqThreadId ? getAiChatThread(reqThreadId) : null;
+      const existing = reqThreadId
+        ? authCtx.isAdmin
+          ? getAiChatThread(reqThreadId)
+          : getTeamAiChatThread(reqThreadId, authCtx.user.id)
+        : null;
       const historyMessages = existing?.messages || [];
 
       const nowUser = Date.now();
@@ -2336,6 +3803,7 @@ const server = http.createServer(async (req, res) => {
         userMessage,
         pageContext,
       });
+      if (authCtx.user?.id) recordUserUsage(authCtx.user.id, 'gemini_ai', 1);
       const nowAi = Date.now();
 
       const updatedMessages = [
@@ -2354,51 +3822,59 @@ const server = http.createServer(async (req, res) => {
           text: replyText,
           model: modelUsed,
           fallbackFrom: fallbackFrom || '',
-          accountLabel: poolSize > 1 ? accountLabel || '' : '',
+          accountLabel: authCtx.isAdmin && poolSize > 1 ? accountLabel || '' : '',
           rotatedAccount: Boolean(rotatedAccount),
           createdAt: nowAi,
         },
       ];
 
       const isFirstTurn = historyMessages.length === 0 || existing?.title === 'Đoạn chat mới';
-      const savedThread = saveAiChatThread({
+      const savePayload = {
         id: existing?.id || '',
         title: isFirstTurn ? '' : existing?.title || '',
         model: chosenModel,
         messages: updatedMessages,
-      });
+      };
+      const savedThread = authCtx.isAdmin
+        ? saveAiChatThread(savePayload)
+        : saveTeamAiChatThread(authCtx.user.id, savePayload);
 
       sendJson(res, 200, {
         ok: true,
         activeThread: savedThread,
-        threads: listAiChatThreads(30),
-        geminiPool: getGeminiPoolOverview(),
-        providers: buildProvidersSnapshot(),
+        threads: authCtx.isAdmin ? listAiChatThreads(30) : listTeamAiChatThreads(authCtx.user.id, 30),
+        geminiPool: authCtx.isAdmin ? getGeminiPoolOverview() : undefined,
+        providers: providersFor(authCtx),
       });
       return;
     }
 
     const chatThreadMatch = pathname.match(/^\/api\/gemini\/chat\/threads\/([a-zA-Z0-9_-]+)$/);
     if (chatThreadMatch) {
+      requirePerm(authCtx, 'aiFeatures', 'Hộp Chat Gemini AI');
       const tId = chatThreadMatch[1];
+      const listThreads = () => (authCtx.isAdmin ? listAiChatThreads(30) : listTeamAiChatThreads(authCtx.user.id, 30));
+      const getThread = (id) => (authCtx.isAdmin ? getAiChatThread(id) : getTeamAiChatThread(id, authCtx.user.id));
+
       if (method === 'GET') {
-        const thread = getAiChatThread(tId);
+        const thread = getThread(tId);
         if (!thread) {
           sendJson(res, 404, { ok: false, message: 'Không tìm thấy đoạn chat này.' });
           return;
         }
-        sendJson(res, 200, { ok: true, activeThread: thread, threads: listAiChatThreads(30) });
+        sendJson(res, 200, { ok: true, activeThread: thread, threads: listThreads() });
         return;
       }
       if (method === 'PATCH') {
         const body = await readJsonBody(req);
-        const existing = getAiChatThread(tId);
+        const existing = getThread(tId);
         if (body.clearMessages) {
           const nextModel =
             body.model !== undefined
               ? String(body.model).trim()
               : existing?.model || getGeminiStatus().activeModel || DEFAULT_GEMINI_MODEL;
-          deleteAiChatThread(tId);
+          if (authCtx.isAdmin) deleteAiChatThread(tId);
+          else deleteTeamAiChatThread(tId, authCtx.user.id);
           sendJson(res, 200, {
             ok: true,
             activeThread: {
@@ -2408,7 +3884,7 @@ const server = http.createServer(async (req, res) => {
               messages: [],
               messageCount: 0,
             },
-            threads: listAiChatThreads(30),
+            threads: listThreads(),
           });
           return;
         }
@@ -2416,17 +3892,21 @@ const server = http.createServer(async (req, res) => {
           sendJson(res, 404, { ok: false, message: 'Không tìm thấy đoạn chat này.' });
           return;
         }
-        const updated = saveAiChatThread({
+        const updObj = {
           id: existing.id,
           title: body.title !== undefined ? String(body.title).trim() : existing.title,
           model: body.model !== undefined ? String(body.model).trim() : existing.model,
           messages: existing.messages,
-        });
-        sendJson(res, 200, { ok: true, activeThread: updated, threads: listAiChatThreads(30) });
+        };
+        const updated = authCtx.isAdmin
+          ? saveAiChatThread(updObj)
+          : saveTeamAiChatThread(authCtx.user.id, updObj);
+        sendJson(res, 200, { ok: true, activeThread: updated, threads: listThreads() });
         return;
       }
       if (method === 'DELETE') {
-        deleteAiChatThread(tId);
+        if (authCtx.isAdmin) deleteAiChatThread(tId);
+        else deleteTeamAiChatThread(tId, authCtx.user.id);
         const keepActiveId = String(url.searchParams.get('activeId') || '').trim();
         const defaultModel = getGeminiStatus().activeModel || DEFAULT_GEMINI_MODEL;
         let nextThread = null;
@@ -2439,10 +3919,10 @@ const server = http.createServer(async (req, res) => {
             messageCount: 0,
           };
         } else if (keepActiveId && keepActiveId !== tId) {
-          nextThread = getAiChatThread(keepActiveId);
+          nextThread = getThread(keepActiveId);
         }
         if (!nextThread) {
-          nextThread = getAiChatThread('') || {
+          nextThread = getThread('') || {
             id: '',
             title: 'Đoạn chat mới',
             model: defaultModel,
@@ -2453,19 +3933,23 @@ const server = http.createServer(async (req, res) => {
         sendJson(res, 200, {
           ok: true,
           activeThread: nextThread,
-          threads: listAiChatThreads(30),
+          threads: listThreads(),
         });
         return;
       }
     }
 
-    // 3. Projects CRUD
+    // 3. Projects CRUD (Per-Project Scope & Admin-Only Create/Rename/Delete)
+    const listProjectsForCtx = () =>
+      authCtx.isAdmin ? listProjects() : listProjects().filter((p) => isProjectAllowedForUser(authCtx, p.id));
+
     if (method === 'GET' && pathname === '/api/projects') {
-      sendJson(res, 200, { ok: true, projects: listProjects() });
+      sendJson(res, 200, { ok: true, projects: listProjectsForCtx() });
       return;
     }
 
     if (method === 'POST' && pathname === '/api/projects') {
+      requireAdmin(authCtx);
       const body = await readJsonBody(req);
       const created = createProject(body);
       sendJson(res, 201, { ok: true, project: created, projects: listProjects() });
@@ -2478,6 +3962,7 @@ const server = http.createServer(async (req, res) => {
       const subAction = projMatch[2] || '';
 
       if (!subAction && method === 'PATCH') {
+        requireAdmin(authCtx);
         const body = await readJsonBody(req);
         const updated = updateProject(projectId, body);
         sendJson(res, 200, { ok: true, project: updated, projects: listProjects() });
@@ -2485,10 +3970,17 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (!subAction && method === 'DELETE') {
+        requireAdmin(authCtx);
         const nextProject = deleteProject(projectId);
         sendJson(res, 200, { ok: true, nextProject, projects: listProjects() });
         return;
       }
+
+      if (!isProjectAllowedForUser(authCtx, projectId)) {
+        throw new HttpError(403, 'Tài khoản của bạn không có quyền truy cập Dự án này.');
+      }
+
+      const canEditProjectKws = authCtx.isAdmin || authCtx.user?.permissions?.projectsMode === 'edit';
 
       if (subAction === 'keywords' && method === 'GET') {
         const payload = getEnrichedProjectPayload(projectId);
@@ -2501,17 +3993,19 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (subAction === 'keywords' && method === 'PATCH') {
+        if (!canEditProjectKws) throw new HttpError(403, 'Tài khoản của bạn chỉ được phép xem Dự án này.');
         const body = await readJsonBody(req);
         const updates = Array.isArray(body.items) ? body.items : [];
         upsertProjectKeywords(projectId, updates);
-        sendJson(res, 200, { ok: true, ...getEnrichedProjectPayload(projectId), projects: listProjects() });
+        sendJson(res, 200, { ok: true, ...getEnrichedProjectPayload(projectId), projects: listProjectsForCtx() });
         return;
       }
 
       if (subAction === 'keywords' && method === 'DELETE') {
+        requireAdmin(authCtx);
         const body = await readJsonBody(req);
         deleteProjectKeywords(projectId, body.keywords || []);
-        sendJson(res, 200, { ok: true, ...getEnrichedProjectPayload(projectId), projects: listProjects() });
+        sendJson(res, 200, { ok: true, ...getEnrichedProjectPayload(projectId), projects: listProjectsForCtx() });
         return;
       }
 
@@ -2523,73 +4017,83 @@ const server = http.createServer(async (req, res) => {
           return;
         }
         const rawKeywords = getProjectKeywords(projectId);
-        const overlay = await buildProjectAnalyticsOverlay({
+        const overlayRaw = await buildProjectAnalyticsOverlay({
           project,
           keywords: rawKeywords,
-          liveSync: Boolean(body.liveSync),
+          liveSync: authCtx.isAdmin ? Boolean(body.liveSync) : false,
           gscSiteCombo: body.gscSiteCombo || '',
           ga4PropCombo: body.ga4PropCombo || '',
         });
         sendJson(res, 200, {
           ok: true,
-          overlay,
-          providers: buildProvidersSnapshot(),
+          overlay: stripGa4RevenueIfNeeded(overlayRaw, authCtx),
+          providers: providersFor(authCtx),
         });
         return;
       }
 
       // Research Pipeline Actions
       if (subAction === 'discover' && method === 'POST') {
+        if (!canEditProjectKws) throw new HttpError(403, 'Tài khoản của bạn chỉ được phép xem Dự án này.');
         const body = await readJsonBody(req);
-        const appendMode = Boolean(body.appendMode);
+        const appendMode = authCtx.isAdmin ? Boolean(body.appendMode) : true; // Non-admin NEVER wipes existing project keywords
+        body.bypassCache = enforceBypassCache(authCtx, body.bypassCache);
         const { mode, analyzedItems, meta, queryLabel, savedParams } = await executeDiscoveryPipeline(body);
+        if (authCtx.user?.id && meta?.fromApi > 0) recordUserUsage(authCtx.user.id, 'ads_lookup', 1);
 
         if (!appendMode) {
           clearProjectKeywords(projectId);
         }
 
         upsertProjectKeywords(projectId, analyzedItems);
+        const histObj = {
+          queryLabel,
+          mode,
+          params: savedParams,
+          meta,
+          items: analyzedItems,
+        };
         const historyEntry =
           body.skipHistory && !meta.fromApi
             ? null
-            : saveSearchHistoryEntry({
-                queryLabel,
-                mode,
-                params: savedParams,
-                meta,
-                items: analyzedItems,
-              });
+            : authCtx.isAdmin
+              ? saveSearchHistoryEntry(histObj)
+              : saveTeamSearchHistoryEntry(authCtx.user.id, authCtx.user.username, histObj);
         const payload = getEnrichedProjectPayload(projectId);
         sendJson(res, 200, {
           ok: true,
           meta,
           historyEntry,
-          history: listSearchHistory(),
+          history: listSearchHistoryForCtx(authCtx),
           ...payload,
-          projects: listProjects(),
+          projects: listProjectsForCtx(),
         });
         return;
       }
 
       if (subAction === 'serp' && method === 'POST') {
+        if (!canEditProjectKws) throw new HttpError(403, 'Tài khoản của bạn chỉ được phép xem Dự án này.');
         const body = await readJsonBody(req);
         const project = getProject(projectId);
         const targets = (body.keywords || []).slice(0, 30);
         if (targets.length === 0) {
           throw new Error('Vui lòng chọn ít nhất 1 từ khóa để Check Rank & SERP.');
         }
+        const { maxDepth } = enforceRankQuota(authCtx, targets.length);
 
         const effectiveDomain = String(body.targetDomain || project?.domain || '').trim();
-        if (body.targetDomain && project && !project.domain) {
+        if (authCtx.isAdmin && body.targetDomain && project && !project.domain) {
           updateProject(projectId, { domain: effectiveDomain });
         }
 
         const updates = await runSerpBatch(targets, {
           targetDomain: effectiveDomain,
-          depth: body.depth || 50,
+          depth: Math.min(Number(body.depth || 50), maxDepth),
           preferredProvider: body.preferredProvider,
-          bypassCache: Boolean(body.bypassCache),
+          bypassCache: enforceBypassCache(authCtx, body.bypassCache),
         });
+        const liveCnt = updates.filter((u) => !u.serpData?.fromCache).length;
+        if (authCtx.user?.id && liveCnt > 0) recordUserUsage(authCtx.user.id, 'rank_check', liveCnt);
         upsertProjectKeywords(projectId, updates);
         const usedProvider = updates[0]?.serpData?.provider || 'serper';
         const payload = getEnrichedProjectPayload(projectId);
@@ -2600,15 +4104,17 @@ const server = http.createServer(async (req, res) => {
           ok: true,
           checkedCount: updates.length,
           usedProvider,
-          serperPool: getSerperPoolOverview(),
-          providers: buildProvidersSnapshot(),
+          serperPool: authCtx.isAdmin ? getSerperPoolOverview() : undefined,
+          providers: providersFor(authCtx),
           ...payload,
-          projects: listProjects(),
+          projects: listProjectsForCtx(),
         });
         return;
       }
 
       if (subAction === 'ai-cluster' && method === 'POST') {
+        if (!canEditProjectKws) throw new HttpError(403, 'Tài khoản của bạn chỉ được phép xem Dự án này.');
+        requirePerm(authCtx, 'aiFeatures', 'AI Quy hoạch Cụm');
         const body = await readJsonBody(req);
         const project = getProject(projectId);
         const currentKws = getProjectKeywords(projectId);
@@ -2625,6 +4131,7 @@ const server = http.createServer(async (req, res) => {
           project?.domain || '',
           Array.isArray(body.existingClusters) ? body.existingClusters : []
         );
+        if (authCtx.user?.id) recordUserUsage(authCtx.user.id, 'gemini_ai', 1);
         const updates = aiResults
           .filter((r) => r && r.keyword)
           .map((r) => ({
@@ -2643,8 +4150,8 @@ const server = http.createServer(async (req, res) => {
         sendJson(res, 200, {
           ok: true,
           analyzedCount: updates.length,
-          geminiPool: getGeminiPoolOverview(),
-          providers: buildProvidersSnapshot(),
+          geminiPool: authCtx.isAdmin ? getGeminiPoolOverview() : undefined,
+          providers: providersFor(authCtx),
           ...getEnrichedProjectPayload(projectId),
         });
         return;
@@ -2659,8 +4166,9 @@ const server = http.createServer(async (req, res) => {
 
     sendJson(res, 404, { ok: false, message: 'Endpoint không tồn tại.' });
   } catch (err) {
-    console.error('[API Error]', err.message);
-    sendJson(res, 500, { ok: false, message: err.message });
+    const status = Number(err?.status) || 500;
+    if (status >= 500) console.error('[API Error]', err.message);
+    sendJson(res, status, { ok: false, message: err.message });
   }
 });
 
@@ -2726,6 +4234,7 @@ process.on('exit', () => {
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
     stopTunnel();
+    closeTeamDatabase();
     closeDatabase();
     process.exit(0);
   });

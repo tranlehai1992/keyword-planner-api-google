@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { readEnv, resolveOAuthClientCredentials } from '../config.mjs';
 import {
   listGoogleOAuthAccounts,
@@ -11,6 +12,11 @@ import {
   getAnalyticsSnapshot,
   getFreshOrArchivedMetricsBatch,
 } from '../db.mjs';
+import {
+  listTeamOAuthAccounts,
+  getTeamOAuthAccountById,
+  upsertTeamOAuthAccount,
+} from '../team-db.mjs';
 import { cleanSerpTrackingUrl } from './serper.mjs';
 
 // Ultra-fast in-memory Hot LRU Cache (< 1ms) + In-Flight Coalescing for GSC Reports & Single-URL Queries
@@ -103,6 +109,43 @@ export async function fetchGoogleAccountEmail(accessToken, idToken = '') {
   return 'google-user@gmail.com';
 }
 
+export function isTeamOAuthAccountId(accountId = '') {
+  return String(accountId || '').trim().startsWith('toa_');
+}
+
+export function resolveOAuthAccountById(accountId = '', service = '', { includeTokens = true } = {}) {
+  const cleanId = String(accountId || '').trim();
+  if (!cleanId) return null;
+  const acc = isTeamOAuthAccountId(cleanId)
+    ? getTeamOAuthAccountById(cleanId, { includeTokens })
+    : getGoogleOAuthAccountById(cleanId, { includeTokens });
+  if (!acc) return null;
+  if (service && acc.service !== service) return null;
+  return isTeamOAuthAccountId(cleanId) ? { ...acc, isTeamOwned: true } : { ...acc, isTeamOwned: false };
+}
+
+export function saveUpdatedOAuthAccount(accObj = {}) {
+  if (!accObj || typeof accObj !== 'object') return null;
+  if (accObj.isTeamOwned || isTeamOAuthAccountId(accObj.id)) {
+    return upsertTeamOAuthAccount(accObj);
+  }
+  return upsertGoogleOAuthAccount(accObj);
+}
+
+export function listAllOAuthAccountsCombined(service = '', { includeTokens = false } = {}) {
+  const adminAccs = listGoogleOAuthAccounts(service, { includeTokens }).map((a) => ({
+    ...a,
+    isTeamOwned: false,
+    ownerUserId: '',
+    ownerUsername: '',
+  }));
+  const teamAccs = listTeamOAuthAccounts(service, { includeTokens }).map((a) => ({
+    ...a,
+    isTeamOwned: true,
+  }));
+  return [...adminAccs, ...teamAccs];
+}
+
 export async function getValidOAuthServiceToken(service, accountId = '') {
   const creds = resolveOAuthClientCredentials(service);
   if (!creds.ready) {
@@ -113,14 +156,19 @@ export async function getValidOAuthServiceToken(service, accountId = '') {
     );
   }
 
-  let acc = accountId ? getGoogleOAuthAccountById(accountId, { includeTokens: true }) : null;
-  if (!acc || acc.service !== service) {
-    const all = listGoogleOAuthAccounts(service, { includeTokens: true });
-    acc = all.find((a) => a.isPrimary) || all[0] || null;
+  let acc = accountId ? resolveOAuthAccountById(accountId, service, { includeTokens: true }) : null;
+  if (!acc) {
+    const all = listAllOAuthAccountsCombined(service, { includeTokens: true });
+    acc = all.find((a) => !a.isTeamOwned && a.isPrimary) || all.find((a) => !a.isTeamOwned) || all[0] || null;
   }
 
   if (!acc || !acc.refreshToken) {
-    const svcName = service === 'ga4' ? 'Google Analytics 4 (GA4)' : 'Google Search Console (GSC)';
+    const svcName =
+      service === 'ga4'
+        ? 'Google Analytics 4 (GA4)'
+        : service === 'yt_analytics'
+          ? 'YouTube Analytics (Kênh của tôi)'
+          : 'Google Search Console (GSC)';
     throw new Error(`Chưa kết nối tài khoản Gmail cho ${svcName}. Vui lòng bấm nút "Kết nối Gmail" ở thanh trên.`);
   }
 
@@ -143,7 +191,7 @@ export async function getValidOAuthServiceToken(service, accountId = '') {
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok || !data.access_token) {
     const errDesc = data.error_description || data.error || `HTTP ${resp.status}`;
-    upsertGoogleOAuthAccount({
+    saveUpdatedOAuthAccount({
       ...acc,
       lastError: `Token hết hạn hoặc bị thu hồi (${errDesc})`,
     });
@@ -153,7 +201,7 @@ export async function getValidOAuthServiceToken(service, accountId = '') {
   }
 
   const expiryDate = now + Number(data.expires_in || 3500) * 1000;
-  upsertGoogleOAuthAccount({
+  saveUpdatedOAuthAccount({
     ...acc,
     accessToken: data.access_token,
     expiryDate,
@@ -219,9 +267,9 @@ function parseCleanDomainFromGscSite(siteUrl = '') {
 
 export function getGscStatus() {
   const creds = resolveOAuthClientCredentials('gsc');
-  const accounts = listGoogleOAuthAccounts('gsc', { includeTokens: false });
+  const accounts = listAllOAuthAccountsCombined('gsc', { includeTokens: false });
   const totalSites = accounts.reduce((sum, a) => sum + (a.resources?.length || 0), 0);
-  const primary = accounts.find((a) => a.isPrimary) || accounts[0] || null;
+  const primary = accounts.find((a) => !a.isTeamOwned && a.isPrimary) || accounts[0] || null;
   return {
     hasClientCredentials: creds.ready,
     isSeparatedOAuth: creds.isSeparated,
@@ -249,7 +297,7 @@ export async function syncGscAccountSites(accountId = '') {
       'Google Search Console API',
       'searchconsole.googleapis.com'
     );
-    upsertGoogleOAuthAccount({
+    saveUpdatedOAuthAccount({
       ...account,
       lastError: friendlyErr.message,
       lastSyncedAt: Date.now(),
@@ -276,7 +324,7 @@ export async function syncGscAccountSites(accountId = '') {
       return a.cleanDomain.localeCompare(b.cleanDomain, 'vi');
     });
 
-  const updated = upsertGoogleOAuthAccount({
+  const updated = saveUpdatedOAuthAccount({
     ...account,
     resources: entries,
     lastSyncedAt: Date.now(),
@@ -1485,4 +1533,489 @@ export async function fetchGscCrossSummaryForRange({
   } catch {
     return null;
   }
+}
+
+// ============================================================================
+// Bulk URL List Lookup (Shared Parser + GSC RE2 Batched Exact-Path Lookup)
+// ============================================================================
+
+function escapeRe2Literal(str = '') {
+  return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function normalizeLookupPathParts(rawInput = '') {
+  const cleaned = cleanGscCanonicalUrl(String(rawInput || '').trim());
+  if (!cleaned) return null;
+
+  let encodedPathname = '/';
+  let decodedPathname = '/';
+  let search = '';
+  let host = '';
+  let protocol = 'https:';
+
+  try {
+    const hasProto = /^https?:\/\//i.test(cleaned);
+    const looksLikeDomainNoProto =
+      !hasProto && !cleaned.startsWith('/') && /^[a-z0-9.-]+\.[a-z]{2,}(?:\/|\?|$)/i.test(cleaned);
+    const parseTarget = hasProto
+      ? cleaned
+      : looksLikeDomainNoProto
+        ? `https://${cleaned}`
+        : `https://placeholder.local${cleaned.startsWith('/') ? cleaned : `/${cleaned}`}`;
+    const u = new URL(parseTarget);
+    if (hasProto || looksLikeDomainNoProto) {
+      host = u.hostname.toLowerCase();
+      protocol = u.protocol || 'https:';
+    }
+    encodedPathname = u.pathname || '/';
+    search = u.search || '';
+  } catch {
+    const qIdx = cleaned.indexOf('?');
+    encodedPathname = qIdx >= 0 ? cleaned.slice(0, qIdx) : cleaned;
+    search = qIdx >= 0 ? cleaned.slice(qIdx) : '';
+    if (!encodedPathname.startsWith('/')) encodedPathname = `/${encodedPathname}`;
+  }
+
+  try {
+    decodedPathname = decodeURIComponent(encodedPathname);
+  } catch {
+    decodedPathname = encodedPathname;
+  }
+
+  // Normalize trailing slash (keep root '/')
+  const trimSlash = (p) => (p.length > 1 && p.endsWith('/') ? p.slice(0, -1) : p || '/');
+  encodedPathname = trimSlash(encodedPathname);
+  decodedPathname = trimSlash(decodedPathname);
+
+  const canonicalPath = `${decodedPathname}${search}`.toLowerCase();
+  const canonicalPathNoQuery = decodedPathname.toLowerCase();
+  const displayPath = `${decodedPathname}${search}`;
+
+  return {
+    cleaned,
+    host,
+    protocol,
+    encodedPathname,
+    decodedPathname,
+    search,
+    hasMeaningfulQuery: Boolean(search && search.length > 1),
+    canonicalPath,
+    canonicalPathNoQuery,
+    displayPath,
+  };
+}
+
+/**
+ * Parses multiline URL text or string[] (supports pasted Google Sheets/Excel columns, CSV rows,
+ * full URLs or relative /paths), deduplicates while preserving exact input order (#1 -> #N).
+ */
+export function parseAndNormalizeBulkUrlInputs(rawUrls, defaultOrigin = '', maxUrls = 1000) {
+  let rawLines = [];
+  if (Array.isArray(rawUrls)) {
+    rawLines = rawUrls.flatMap((item) => String(item ?? '').split(/\r?\n/));
+  } else if (typeof rawUrls === 'string') {
+    rawLines = rawUrls.split(/\r?\n/);
+  }
+
+  const originClean = String(defaultOrigin || '').trim().replace(/\/+$/, '');
+  const seenKeys = new Set();
+  const entries = [];
+  let duplicateCount = 0;
+
+  for (const rawLine of rawLines) {
+    let line = String(rawLine || '').trim();
+    if (!line) continue;
+
+    // If pasted from Excel/Sheets/CSV with multiple columns, pick the URL/path cell
+    if (line.includes('\t')) {
+      const cells = line.split('\t').map((c) => c.trim()).filter(Boolean);
+      line = cells.find((c) => /^https?:\/\//i.test(c) || c.startsWith('/')) || cells[0] || '';
+    } else if (line.includes(',') && !/^https?:\/\/[^,\s]+,/.test(line)) {
+      const cells = line.split(',').map((c) => c.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
+      line = cells.find((c) => /^https?:\/\//i.test(c) || c.startsWith('/')) || cells[0] || '';
+    }
+
+    line = line.replace(/^["']|["']$/g, '').trim();
+    if (!line) continue;
+    // Skip common header rows when importing CSV / pasting table columns
+    if (/^(url|link|page|pages|landing\s*page|page\s*path|đường\s*dẫn|liên\s*kết|#)$/i.test(line)) {
+      continue;
+    }
+
+    const parts = normalizeLookupPathParts(line);
+    if (!parts) continue;
+
+    if (seenKeys.has(parts.canonicalPath)) {
+      duplicateCount++;
+      continue;
+    }
+    seenKeys.add(parts.canonicalPath);
+
+    let fullUrl = parts.cleaned;
+    if (!/^https?:\/\//i.test(fullUrl)) {
+      if (parts.host) {
+        fullUrl = `https://${parts.host}${parts.encodedPathname}${parts.search}`;
+      } else if (originClean) {
+        fullUrl = `${originClean}${parts.encodedPathname === '/' ? '/' : parts.encodedPathname}${parts.search}`;
+      } else {
+        fullUrl = `${parts.decodedPathname}${parts.search}`;
+      }
+    }
+
+    entries.push({
+      index: entries.length,
+      inputUrl: line,
+      fullUrl,
+      path: parts.displayPath,
+      pathNoQuery: parts.decodedPathname,
+      encodedPathname: parts.encodedPathname,
+      search: parts.search,
+      hasMeaningfulQuery: parts.hasMeaningfulQuery,
+      matchKey: parts.canonicalPath,
+      matchKeyNoQuery: parts.canonicalPathNoQuery,
+    });
+
+    if (entries.length >= maxUrls) break;
+  }
+
+  return {
+    entries,
+    duplicateCount,
+    truncated: rawLines.filter((l) => String(l || '').trim()).length > entries.length + duplicateCount,
+  };
+}
+
+function buildGscUrlRegexChunks(entries = [], maxRegexLen = 2400) {
+  // Prefix: (?i)^https?://[^/]+(?:  ...  )(?:\?.*)?$
+  const prefix = '(?i)^https?://[^/]+(?:';
+  const suffix = ')(?:\\?.*)?$';
+  const budget = Math.max(400, maxRegexLen - prefix.length - suffix.length);
+
+  // Deduplicate regex path fragments (multiple query variants on same path share one path fragment)
+  const uniqueFrags = [];
+  const seenFrag = new Set();
+  for (const e of entries) {
+    const encPath = e.encodedPathname || '/';
+    const frag = encPath === '/' ? '/?' : `${escapeRe2Literal(encPath)}/?`;
+    const fragKey = frag.toLowerCase();
+    if (!seenFrag.has(fragKey)) {
+      seenFrag.add(fragKey);
+      uniqueFrags.push(frag);
+    }
+  }
+
+  const chunks = [];
+  let cur = [];
+  let curLen = 0;
+
+  for (const frag of uniqueFrags) {
+    const addLen = (cur.length > 0 ? 1 : 0) + frag.length;
+    if (cur.length > 0 && curLen + addLen > budget) {
+      chunks.push(`${prefix}${cur.join('|')}${suffix}`);
+      cur = [frag];
+      curLen = frag.length;
+    } else {
+      cur.push(frag);
+      curLen += addLen;
+    }
+  }
+  if (cur.length > 0) {
+    chunks.push(`${prefix}${cur.join('|')}${suffix}`);
+  }
+  return chunks;
+}
+
+async function runWithConcurrency(items, limit, workerFn) {
+  const results = new Array(items.length);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      results[idx] = await workerFn(items[idx], idx);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+/**
+ * Bulk URL Lookup on Google Search Console:
+ * Looks up exact GSC Clicks, Impressions, CTR, Position (+ optional previous period delta)
+ * for an arbitrary user-supplied list of URLs (including low-traffic URLs outside Top 2,500),
+ * preserving exact pasted order (#1 -> #N) and emitting explicit 0 rows for unmatched URLs.
+ */
+export async function lookupGscUrlList({
+  accountId = '',
+  siteUrl = '',
+  urls = [],
+  days = 28,
+  startDate = '',
+  endDate = '',
+  comparePrevious = true,
+  searchType = 'web',
+  country = '',
+  device = '',
+  bypassCache = false,
+} = {}) {
+  const tStart = Date.now();
+  const cleanSiteUrl = String(siteUrl || '').trim();
+  if (!cleanSiteUrl) {
+    throw new Error('Vui lòng chọn Website (GSC Property) trước khi tra cứu danh sách URL.');
+  }
+
+  const cleanDomain = parseCleanDomainFromGscSite(cleanSiteUrl);
+  const defaultOrigin = /^https?:\/\//i.test(cleanSiteUrl)
+    ? cleanSiteUrl.replace(/\/+$/, '')
+    : cleanDomain
+      ? `https://${cleanDomain}`
+      : '';
+
+  const parsed = parseAndNormalizeBulkUrlInputs(urls, defaultOrigin, 1000);
+  if (parsed.entries.length === 0) {
+    throw new Error('Vui lòng dán ít nhất 1 đường dẫn URL hợp lệ để tra cứu trên Google Search Console.');
+  }
+
+  const { accessToken, account } = await getValidOAuthServiceToken('gsc', accountId);
+  const ranges = resolveGscDateRanges({ days, startDate, endDate });
+  const cleanSearchType = ['web', 'image', 'video', 'news'].includes(searchType) ? searchType : 'web';
+
+  const urlSigHash = crypto
+    .createHash('sha1')
+    .update(parsed.entries.map((e) => e.matchKey).join('\n'))
+    .digest('hex')
+    .slice(0, 16);
+
+  const cacheKey = [
+    'gsc_urllist_v1',
+    account.id,
+    cleanSiteUrl,
+    ranges.startDate,
+    ranges.endDate,
+    comparePrevious ? 'cmp1' : 'cmp0',
+    cleanSearchType,
+    country || 'all',
+    device || 'all',
+    urlSigHash,
+  ].join('|');
+
+  if (!bypassCache) {
+    const hot = getHotGscCache(cacheKey);
+    if (hot?.payload) {
+      return {
+        ...hot.payload,
+        fromCache: true,
+        cacheTier: 'ram',
+        elapsedMs: Date.now() - tStart,
+      };
+    }
+    const sqlHit = getCachedAnalyticsReportWithMeta(cacheKey, 4 * 60 * 60 * 1000);
+    if (sqlHit?.payload) {
+      setHotGscCache(cacheKey, sqlHit.payload, sqlHit.cachedAt);
+      return {
+        ...sqlHit.payload,
+        fromCache: true,
+        cacheTier: 'sqlite',
+        elapsedMs: Date.now() - tStart,
+      };
+    }
+  }
+
+  return coalesceInFlightGscOp(`gsc_urllist:${cacheKey}`, async () => {
+    const regexChunks = buildGscUrlRegexChunks(parsed.entries, 2400);
+    const extraFilters = [];
+    if (country && country !== 'ALL') {
+      extraFilters.push({ dimension: 'country', operator: 'equals', expression: String(country).toLowerCase() });
+    }
+    if (device && device !== 'ALL') {
+      extraFilters.push({ dimension: 'device', operator: 'equals', expression: String(device).toUpperCase() });
+    }
+
+    const fetchPeriodBatches = async (sDate, eDate) => {
+      const batches = await runWithConcurrency(regexChunks, 4, async (regexExpr) => {
+        return queryGscSearchAnalytics(accessToken, cleanSiteUrl, {
+          startDate: sDate,
+          endDate: eDate,
+          type: cleanSearchType,
+          dataState: 'all',
+          dimensions: ['page'],
+          rowLimit: 5000,
+          dimensionFilterGroups: [
+            {
+              groupType: 'and',
+              filters: [
+                { dimension: 'page', operator: 'includingRegex', expression: regexExpr },
+                ...extraFilters,
+              ],
+            },
+          ],
+        });
+      });
+
+      const byExactKey = new Map();
+      const byPathNoQueryKey = new Map();
+
+      const addToAcc = (mapObj, key, rowUrl, clicks, imps, pos) => {
+        let acc = mapObj.get(key);
+        if (!acc) {
+          acc = {
+            clicks: 0,
+            impressions: 0,
+            weightedPos: 0,
+            bestClicks: -1,
+            bestUrl: rowUrl,
+            variantCount: 0,
+          };
+          mapObj.set(key, acc);
+        }
+        acc.clicks += clicks;
+        acc.impressions += imps;
+        acc.weightedPos += pos * imps;
+        acc.variantCount += 1;
+        if (clicks > acc.bestClicks || (clicks === acc.bestClicks && imps > 0 && !acc.bestUrl)) {
+          acc.bestClicks = clicks;
+          acc.bestUrl = rowUrl;
+        }
+      };
+
+      for (const batchRows of batches) {
+        for (const r of batchRows || []) {
+          const rawPage = String(r.keys?.[0] || '').trim();
+          if (!rawPage) continue;
+          const parts = normalizeLookupPathParts(rawPage);
+          if (!parts) continue;
+          const clicks = Number(r.clicks || 0);
+          const imps = Number(r.impressions || 0);
+          const pos = Number(r.position || 0);
+          addToAcc(byExactKey, parts.canonicalPath, parts.cleaned, clicks, imps, pos);
+          // Only aggregate into path-without-query if no meaningful query remained after tracking strip
+          if (!parts.hasMeaningfulQuery) {
+            addToAcc(byPathNoQueryKey, parts.canonicalPathNoQuery, parts.cleaned, clicks, imps, pos);
+          }
+        }
+      }
+
+      return { byExactKey, byPathNoQueryKey };
+    };
+
+    const [curAgg, prevAgg] = await Promise.all([
+      fetchPeriodBatches(ranges.startDate, ranges.endDate),
+      comparePrevious ? fetchPeriodBatches(ranges.prevStartDate, ranges.prevEndDate) : Promise.resolve(null),
+    ]);
+
+    const resolveHit = (aggObj, entry) => {
+      if (!aggObj) return null;
+      if (entry.hasMeaningfulQuery) {
+        return aggObj.byExactKey.get(entry.matchKey) || null;
+      }
+      return aggObj.byExactKey.get(entry.matchKey) || aggObj.byPathNoQueryKey.get(entry.matchKeyNoQuery) || null;
+    };
+
+    let matchedUrls = 0;
+    let sumClicks = 0;
+    let sumPrevClicks = 0;
+    let sumImpressions = 0;
+    let sumPrevImpressions = 0;
+    let sumWeightedPos = 0;
+
+    const rows = parsed.entries.map((entry) => {
+      const cur = resolveHit(curAgg, entry);
+      const prev = comparePrevious ? resolveHit(prevAgg, entry) : null;
+
+      const clicks = cur ? cur.clicks : 0;
+      const impressions = cur ? cur.impressions : 0;
+      const ctr = impressions > 0 ? round2((clicks / impressions) * 100) : 0;
+      const position = impressions > 0 ? round1(cur.weightedPos / impressions) : 0;
+      const hasData = Boolean(cur && (clicks > 0 || impressions > 0));
+
+      const prevClicks = comparePrevious ? (prev ? prev.clicks : 0) : null;
+      const prevImpressions = comparePrevious ? (prev ? prev.impressions : 0) : null;
+      const prevPosition = comparePrevious && prev && prev.impressions > 0 ? round1(prev.weightedPos / prev.impressions) : null;
+
+      const clicksDelta = comparePrevious ? clicks - prevClicks : null;
+      const clicksDeltaPct = comparePrevious
+        ? prevClicks > 0
+          ? Math.round(((clicks - prevClicks) / prevClicks) * 100)
+          : clicks > 0
+            ? 100
+            : 0
+        : null;
+      const positionDelta =
+        comparePrevious && position > 0 && prevPosition != null && prevPosition > 0
+          ? round1(prevPosition - position)
+          : null;
+
+      if (hasData) matchedUrls++;
+      sumClicks += clicks;
+      if (comparePrevious) {
+        sumPrevClicks += prevClicks || 0;
+        sumPrevImpressions += prevImpressions || 0;
+      }
+      sumImpressions += impressions;
+      sumWeightedPos += cur ? cur.weightedPos : 0;
+
+      return {
+        index: entry.index,
+        inputUrl: entry.inputUrl,
+        url: cur?.bestUrl || entry.fullUrl,
+        path: entry.path,
+        hasData,
+        variantCount: cur?.variantCount || 0,
+        clicks,
+        prevClicks,
+        clicksDelta,
+        clicksDeltaPct,
+        impressions,
+        prevImpressions,
+        ctr,
+        position,
+        prevPosition,
+        positionDelta,
+      };
+    });
+
+    const summary = {
+      totalUrls: rows.length,
+      matchedUrls,
+      zeroUrls: rows.length - matchedUrls,
+      duplicateRemoved: parsed.duplicateCount,
+      clicks: sumClicks,
+      prevClicks: comparePrevious ? sumPrevClicks : null,
+      clicksDelta: comparePrevious ? sumClicks - sumPrevClicks : null,
+      clicksDeltaPct: comparePrevious
+        ? sumPrevClicks > 0
+          ? Math.round(((sumClicks - sumPrevClicks) / sumPrevClicks) * 100)
+          : sumClicks > 0
+            ? 100
+            : 0
+        : null,
+      impressions: sumImpressions,
+      prevImpressions: comparePrevious ? sumPrevImpressions : null,
+      ctr: sumImpressions > 0 ? round2((sumClicks / sumImpressions) * 100) : 0,
+      avgPosition: sumImpressions > 0 ? round1(sumWeightedPos / sumImpressions) : 0,
+    };
+
+    const payload = {
+      accountId: account.id,
+      accountEmail: account.email,
+      siteUrl: cleanSiteUrl,
+      cleanDomain,
+      ranges,
+      comparePrevious: Boolean(comparePrevious),
+      device: device || 'ALL',
+      searchType: cleanSearchType,
+      chunkCount: regexChunks.length,
+      summary,
+      rows,
+      checkedAt: Date.now(),
+    };
+
+    setCachedAnalyticsReport(cacheKey, 'gsc_url_list', payload);
+    setHotGscCache(cacheKey, payload, payload.checkedAt);
+    return {
+      ...payload,
+      fromCache: false,
+      cacheTier: 'live',
+      elapsedMs: Date.now() - tStart,
+    };
+  });
 }

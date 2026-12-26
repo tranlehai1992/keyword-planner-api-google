@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { resolveOAuthClientCredentials } from '../config.mjs';
 import {
   listGoogleOAuthAccounts,
@@ -11,9 +12,14 @@ import {
 } from '../db.mjs';
 import {
   getValidOAuthServiceToken,
+  resolveOAuthAccountById,
+  saveUpdatedOAuthAccount,
+  listAllOAuthAccountsCombined,
   fetchGscCrossSummaryForRange,
   analyzeGscSitePerformance,
   cleanGscCanonicalUrl,
+  parseAndNormalizeBulkUrlInputs,
+  lookupGscUrlList,
 } from './google-gsc.mjs';
 import { cleanSerpTrackingUrl } from './serper.mjs';
 import { DEFAULT_GEMINI_MODEL, sendGeminiChatTurn } from '../analyzer/gemini-ai.mjs';
@@ -75,9 +81,9 @@ function formatFriendlyGa4Error(rawErrorObj, status, defaultApiSlug = 'analytics
 
 export function getGa4Status() {
   const creds = resolveOAuthClientCredentials('ga4');
-  const accounts = listGoogleOAuthAccounts('ga4', { includeTokens: false });
+  const accounts = listAllOAuthAccountsCombined('ga4', { includeTokens: false });
   const totalProperties = accounts.reduce((sum, a) => sum + (a.resources?.length || 0), 0);
-  const primary = accounts.find((a) => a.isPrimary) || accounts[0] || null;
+  const primary = accounts.find((a) => !a.isTeamOwned && a.isPrimary) || accounts[0] || null;
   return {
     hasClientCredentials: creds.ready,
     isSeparatedOAuth: creds.isSeparated,
@@ -109,7 +115,7 @@ export async function syncGa4AccountProperties(accountId = '') {
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       const friendlyErr = formatFriendlyGa4Error(data, resp.status, 'analyticsadmin.googleapis.com');
-      upsertGoogleOAuthAccount({
+      saveUpdatedOAuthAccount({
         ...account,
         lastError: friendlyErr.message,
         lastSyncedAt: Date.now(),
@@ -147,7 +153,7 @@ export async function syncGa4AccountProperties(accountId = '') {
 
   properties.sort((a, b) => a.displayName.localeCompare(b.displayName, 'vi'));
 
-  const updated = upsertGoogleOAuthAccount({
+  const updated = saveUpdatedOAuthAccount({
     ...account,
     resources: properties,
     lastSyncedAt: Date.now(),
@@ -165,8 +171,11 @@ export function addManualGa4Property({ accountId = '', propertyId = '', displayN
   if (!cleanId) {
     throw new Error('Mã GA4 Property ID phải là dãy chữ số (VD: 384920156).');
   }
-  const all = listGoogleOAuthAccounts('ga4', { includeTokens: true });
-  const acc = (accountId && all.find((a) => a.id === accountId)) || all.find((a) => a.isPrimary) || all[0];
+  const all = listAllOAuthAccountsCombined('ga4', { includeTokens: true });
+  const acc =
+    (accountId ? resolveOAuthAccountById(accountId, 'ga4', { includeTokens: true }) : null) ||
+    all.find((a) => !a.isTeamOwned && a.isPrimary) ||
+    all[0];
   if (!acc) {
     throw new Error('Vui lòng kết nối Gmail cho GA4 trước khi thêm Property ID.');
   }
@@ -185,7 +194,7 @@ export function addManualGa4Property({ accountId = '', propertyId = '', displayN
   if (existingIdx >= 0) list[existingIdx] = item;
   else list.unshift(item);
 
-  const updated = upsertGoogleOAuthAccount({
+  const updated = saveUpdatedOAuthAccount({
     ...acc,
     resources: list,
   });
@@ -3008,5 +3017,608 @@ export async function buildProjectAnalyticsOverlay({
     keywordGscMap,
     urlPerfMap,
     keywordGaps: keywordGaps.slice(0, 80),
+  };
+}
+
+// ============================================================================
+// Bulk URL List Lookup (GA4 inListFilter Batching & Full-Funnel GSC × GA4 Join)
+// ============================================================================
+
+function collectGa4FilterValues(entries = [], includeQuery = false) {
+  const vals = new Set();
+  for (const e of entries) {
+    if (includeQuery) {
+      const dec = `${e.pathNoQuery}${e.search}`;
+      const enc = `${e.encodedPathname}${e.search}`;
+      vals.add(dec);
+      vals.add(enc);
+      if (e.pathNoQuery !== '/' && !e.pathNoQuery.endsWith('/')) {
+        vals.add(`${e.pathNoQuery}/${e.search}`);
+        vals.add(`${e.encodedPathname}/${e.search}`);
+      }
+    } else {
+      const dec = e.pathNoQuery || '/';
+      const enc = e.encodedPathname || '/';
+      vals.add(dec);
+      vals.add(enc);
+      if (dec !== '/' && !dec.endsWith('/')) {
+        vals.add(`${dec}/`);
+      }
+      if (enc !== '/' && !enc.endsWith('/')) {
+        vals.add(`${enc}/`);
+      }
+    }
+  }
+  return Array.from(vals).filter(Boolean);
+}
+
+function buildInListDimFilter(fieldName, values = [], baseScopeFilter = undefined) {
+  const inListExpr = {
+    filter: {
+      fieldName,
+      inListFilter: {
+        values,
+        caseSensitive: false,
+      },
+    },
+  };
+  if (baseScopeFilter) {
+    return { andGroup: { expressions: [baseScopeFilter, inListExpr] } };
+  }
+  return inListExpr;
+}
+
+/**
+ * Bulk URL Lookup on Google Analytics 4:
+ * Uses native GA4 `inListFilter` inside `:batchRunReports` (guarded by per-property concurrency semaphore)
+ * to look up exact Sessions, Users, Views, Engagement Rate, Avg Time, Key Events & Revenue for
+ * arbitrary URL lists in exact pasted order (#1 -> #N), supporting both Landing Pages and Pages & Screens.
+ */
+export async function lookupGa4UrlList({
+  accountId = '',
+  propertyId = '',
+  urls = [],
+  urlMode = 'landing_page', // 'landing_page' | 'page_path'
+  channelScope = 'organic', // 'organic' | 'all'
+  days = 28,
+  preset = '',
+  startDate = '',
+  endDate = '',
+  comparePrevious = true,
+  bypassCache = false,
+} = {}) {
+  const tStart = Date.now();
+  const cleanPropId = String(propertyId || '').replace(/^properties\//i, '').replace(/\D/g, '').trim();
+  if (!cleanPropId) {
+    throw new Error('Vui lòng chọn GA4 Property trước khi tra cứu danh sách URL.');
+  }
+
+  const parsed = parseAndNormalizeBulkUrlInputs(urls, '', 1000);
+  if (parsed.entries.length === 0) {
+    throw new Error('Vui lòng dán ít nhất 1 đường dẫn URL hợp lệ để tra cứu trên Google Analytics 4.');
+  }
+
+  const { accessToken, account } = await getValidOAuthServiceToken('ga4', accountId);
+  const propMeta = (account.resources || []).find((p) => p.propertyId === cleanPropId);
+  const propertyName = propMeta?.displayName || `GA4 Property ${cleanPropId}`;
+  const ranges = resolveGa4DateRanges({ days, preset, startDate, endDate });
+  const mode = urlMode === 'page_path' ? 'page_path' : 'landing_page';
+  const scope = channelScope === 'all' ? 'all' : 'organic';
+
+  const urlSigHash = crypto
+    .createHash('sha1')
+    .update(parsed.entries.map((e) => e.matchKey).join('\n'))
+    .digest('hex')
+    .slice(0, 16);
+
+  const cacheKey = [
+    'ga4_urllist_v1',
+    account.id,
+    cleanPropId,
+    mode,
+    scope,
+    ranges.startDate,
+    ranges.endDate,
+    comparePrevious ? 'cmp1' : 'cmp0',
+    urlSigHash,
+  ].join('|');
+
+  if (!bypassCache) {
+    const hot = getHotGa4Cache(cacheKey, 30 * 60 * 1000);
+    if (hot?.payload) {
+      return {
+        ...hot.payload,
+        fromCache: true,
+        cacheTier: 'ram',
+        elapsedMs: Date.now() - tStart,
+      };
+    }
+    const sqlHit = getCachedAnalyticsReportWithMeta(cacheKey, 4 * 60 * 60 * 1000);
+    if (sqlHit?.payload) {
+      setHotGa4Cache(cacheKey, sqlHit.payload, sqlHit.cachedAt);
+      return {
+        ...sqlHit.payload,
+        fromCache: true,
+        cacheTier: 'sqlite',
+        elapsedMs: Date.now() - tStart,
+      };
+    }
+  }
+
+  return coalesceInFlightGa4Op(`ga4_urllist:${cacheKey}`, async () => {
+    const channelFilter = buildOrganicFilter(scope);
+    const curRange = [{ startDate: ranges.startDate, endDate: ranges.endDate }];
+    const prevRange = [{ startDate: ranges.prevStartDate, endDate: ranges.prevEndDate }];
+
+    const baseMetrics = [
+      { name: 'sessions' },
+      { name: 'engagedSessions' },
+      { name: 'totalUsers' },
+      { name: 'engagementRate' },
+      { name: 'userEngagementDuration' },
+      { name: 'conversions' },
+      { name: 'totalRevenue' },
+    ];
+    const pageMetrics = [...baseMetrics, { name: 'screenPageViews' }];
+
+    const entriesNoQuery = parsed.entries.filter((e) => !e.hasMeaningfulQuery);
+    const entriesWithQuery = parsed.entries.filter((e) => e.hasMeaningfulQuery);
+
+    const chunkArray = (arr, size) => {
+      const out = [];
+      for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+      return out;
+    };
+
+    const requestsMeta = [];
+    const requestsBody = [];
+
+    const pushSubReq = (tag, reqObj) => {
+      requestsMeta.push(tag);
+      requestsBody.push(reqObj);
+    };
+
+    const CHUNK_VALUES = 350;
+
+    // 1. Standard paths (no meaningful query string)
+    if (entriesNoQuery.length > 0) {
+      const dimName = mode === 'page_path' ? 'pagePath' : 'landingPage';
+      const mets = mode === 'page_path' ? pageMetrics : baseMetrics;
+      const valueChunks = chunkArray(collectGa4FilterValues(entriesNoQuery, false), CHUNK_VALUES);
+
+      for (const vals of valueChunks) {
+        pushSubReq('cur_base', {
+          dateRanges: curRange,
+          dimensions: [{ name: dimName }],
+          metrics: mets,
+          dimensionFilter: buildInListDimFilter(dimName, vals, channelFilter),
+          limit: 5000,
+        });
+        if (comparePrevious) {
+          pushSubReq('prev_base', {
+            dateRanges: prevRange,
+            dimensions: [{ name: dimName }],
+            metrics: [{ name: 'sessions' }, { name: 'totalUsers' }],
+            dimensionFilter: buildInListDimFilter(dimName, vals, channelFilter),
+            limit: 5000,
+          });
+        }
+        // Companion Views + PageTitle lookup (in the same batch!)
+        pushSubReq('title_views', {
+          dateRanges: curRange,
+          dimensions: [{ name: 'pagePath' }, { name: 'pageTitle' }],
+          metrics: [{ name: 'screenPageViews' }],
+          dimensionFilter: buildInListDimFilter('pagePath', vals, channelFilter),
+          orderBys: [{ metric: { metricName: 'screenPageViews' }, desc: true }],
+          limit: 5000,
+        });
+      }
+    }
+
+    // 2. Paths with meaningful query string (e.g. ?brand=asus)
+    if (entriesWithQuery.length > 0) {
+      const dimName = mode === 'page_path' ? 'pagePathPlusQueryString' : 'landingPagePlusQueryString';
+      const mets = mode === 'page_path' ? pageMetrics : baseMetrics;
+      const valueChunks = chunkArray(collectGa4FilterValues(entriesWithQuery, true), CHUNK_VALUES);
+
+      for (const vals of valueChunks) {
+        pushSubReq('cur_query', {
+          dateRanges: curRange,
+          dimensions: [{ name: dimName }],
+          metrics: mets,
+          dimensionFilter: buildInListDimFilter(dimName, vals, channelFilter),
+          limit: 5000,
+        });
+        if (comparePrevious) {
+          pushSubReq('prev_query', {
+            dateRanges: prevRange,
+            dimensions: [{ name: dimName }],
+            metrics: [{ name: 'sessions' }, { name: 'totalUsers' }],
+            dimensionFilter: buildInListDimFilter(dimName, vals, channelFilter),
+            limit: 5000,
+          });
+        }
+      }
+    }
+
+    // Execute in batches of up to 5 requests per :batchRunReports call (GA4 hard limit = 5/batch)
+    const allReports = [];
+    for (let i = 0; i < requestsBody.length; i += 5) {
+      const slice = requestsBody.slice(i, i + 5);
+      const reps = await runGa4BatchReports(accessToken, cleanPropId, slice);
+      for (let j = 0; j < slice.length; j++) {
+        allReports.push({ tag: requestsMeta[i + j], report: reps[j] || null });
+      }
+    }
+
+    const curMap = new Map();
+    const prevMap = new Map();
+    const titleMap = new Map();
+    const viewsMap = new Map();
+
+    const mergeCurRow = (key, mv, hasViewsMetric) => {
+      if (!key) return;
+      const sessions = Number(mv[0]?.value || 0);
+      const engagedSessions = Number(mv[1]?.value || 0);
+      const totalUsers = Number(mv[2]?.value || 0);
+      const engagementRatePct = Number(mv[3]?.value || 0) * 100;
+      const durationSec = Number(mv[4]?.value || 0);
+      const conversions = Number(mv[5]?.value || 0);
+      const revenue = Number(mv[6]?.value || 0);
+      const views = hasViewsMetric ? Number(mv[7]?.value || 0) : 0;
+
+      let acc = curMap.get(key);
+      if (!acc) {
+        acc = {
+          sessions: 0,
+          engagedSessions: 0,
+          totalUsers: 0,
+          weightedEr: 0,
+          totalDuration: 0,
+          conversions: 0,
+          revenue: 0,
+          views: 0,
+          hasDirectViews: false,
+        };
+        curMap.set(key, acc);
+      }
+      acc.sessions += sessions;
+      acc.engagedSessions += engagedSessions;
+      acc.totalUsers += totalUsers;
+      acc.weightedEr += engagementRatePct * sessions;
+      acc.totalDuration += durationSec;
+      acc.conversions += conversions;
+      acc.revenue += revenue;
+      if (hasViewsMetric) {
+        acc.views += views;
+        acc.hasDirectViews = true;
+      }
+    };
+
+    for (const item of allReports) {
+      const rows = item.report?.rows || [];
+      if (item.tag === 'cur_base' || item.tag === 'cur_query') {
+        const hasViews = mode === 'page_path';
+        for (const r of rows) {
+          const rawVal = String(r.dimensionValues?.[0]?.value || '').trim();
+          const normKey = normalizeCanonicalFunnelPath(rawVal).toLowerCase();
+          mergeCurRow(normKey, r.metricValues || [], hasViews);
+        }
+      } else if (item.tag === 'prev_base' || item.tag === 'prev_query') {
+        for (const r of rows) {
+          const rawVal = String(r.dimensionValues?.[0]?.value || '').trim();
+          const normKey = normalizeCanonicalFunnelPath(rawVal).toLowerCase();
+          if (!normKey) continue;
+          const prevAcc = prevMap.get(normKey) || { sessions: 0, totalUsers: 0 };
+          prevAcc.sessions += Number(r.metricValues?.[0]?.value || 0);
+          prevAcc.totalUsers += Number(r.metricValues?.[1]?.value || 0);
+          prevMap.set(normKey, prevAcc);
+        }
+      } else if (item.tag === 'title_views') {
+        for (const r of rows) {
+          const rawPath = String(r.dimensionValues?.[0]?.value || '').trim();
+          const pTitle = String(r.dimensionValues?.[1]?.value || '').trim();
+          const v = Number(r.metricValues?.[0]?.value || 0);
+          const normKey = normalizeCanonicalFunnelPath(rawPath).toLowerCase();
+          if (!normKey) continue;
+          if (pTitle && pTitle !== '(not set)' && !titleMap.has(normKey)) {
+            titleMap.set(normKey, pTitle);
+          }
+          viewsMap.set(normKey, (viewsMap.get(normKey) || 0) + v);
+        }
+      }
+    }
+
+    let matchedUrls = 0;
+    let hasAnyRevenue = false;
+    let sumSessions = 0;
+    let sumPrevSessions = 0;
+    let sumEngagedSessions = 0;
+    let sumUsers = 0;
+    let sumViews = 0;
+    let sumWeightedEr = 0;
+    let sumTotalDur = 0;
+    let sumConversions = 0;
+    let sumRevenue = 0;
+
+    const rows = parsed.entries.map((entry) => {
+      const cur = curMap.get(entry.matchKey) || null;
+      const prev = comparePrevious ? prevMap.get(entry.matchKey) || null : null;
+
+      const sessions = cur ? cur.sessions : 0;
+      const engagedSessions = cur ? cur.engagedSessions : 0;
+      const totalUsers = cur ? cur.totalUsers : 0;
+      const views = cur?.hasDirectViews ? cur.views : viewsMap.get(entry.matchKeyNoQuery) ?? 0;
+      const engagementRate = sessions > 0 ? round1(cur.weightedEr / sessions) : 0;
+      const bounceRate = sessions > 0 ? round1(Math.max(0, 100 - engagementRate)) : 0;
+      const avgEngagementSec = sessions > 0 ? Math.round(cur.totalDuration / sessions) : 0;
+      const conversions = cur ? round1(cur.conversions) : 0;
+      const convRate = sessions > 0 ? round2((conversions / sessions) * 100) : 0;
+      const revenue = cur ? round2(cur.revenue) : 0;
+      const pageTitle = titleMap.get(entry.matchKeyNoQuery) || '';
+      const hasData = Boolean(sessions > 0 || views > 0 || totalUsers > 0);
+
+      const prevSessions = comparePrevious ? (prev ? prev.sessions : 0) : null;
+      const sessionsDelta = comparePrevious ? sessions - prevSessions : null;
+      const sessionsDeltaPct = comparePrevious
+        ? prevSessions > 0
+          ? Math.round(((sessions - prevSessions) / prevSessions) * 100)
+          : sessions > 0
+            ? 100
+            : 0
+        : null;
+
+      if (hasData) matchedUrls++;
+      if (revenue > 0) hasAnyRevenue = true;
+
+      sumSessions += sessions;
+      if (comparePrevious) sumPrevSessions += prevSessions || 0;
+      sumEngagedSessions += engagedSessions;
+      sumUsers += totalUsers;
+      sumViews += views;
+      sumWeightedEr += cur ? cur.weightedEr : 0;
+      sumTotalDur += cur ? cur.totalDuration : 0;
+      sumConversions += conversions;
+      sumRevenue += revenue;
+
+      return {
+        index: entry.index,
+        inputUrl: entry.inputUrl,
+        path: entry.path,
+        fullUrl: entry.fullUrl,
+        pageTitle,
+        hasData,
+        sessions,
+        prevSessions,
+        sessionsDelta,
+        sessionsDeltaPct,
+        engagedSessions,
+        totalUsers,
+        views,
+        viewsPerSession: sessions > 0 ? round2(views / sessions) : 0,
+        engagementRate,
+        bounceRate,
+        avgEngagementSec,
+        conversions,
+        convRate,
+        revenue,
+      };
+    });
+
+    const summary = {
+      totalUrls: rows.length,
+      matchedUrls,
+      zeroUrls: rows.length - matchedUrls,
+      duplicateRemoved: parsed.duplicateCount,
+      sessions: sumSessions,
+      prevSessions: comparePrevious ? sumPrevSessions : null,
+      sessionsDelta: comparePrevious ? sumSessions - sumPrevSessions : null,
+      sessionsDeltaPct: comparePrevious
+        ? sumPrevSessions > 0
+          ? Math.round(((sumSessions - sumPrevSessions) / sumPrevSessions) * 100)
+          : sumSessions > 0
+            ? 100
+            : 0
+        : null,
+      engagedSessions: sumEngagedSessions,
+      totalUsers: sumUsers,
+      views: sumViews,
+      viewsPerSession: sumSessions > 0 ? round2(sumViews / sumSessions) : 0,
+      engagementRate: sumSessions > 0 ? round1(sumWeightedEr / sumSessions) : 0,
+      bounceRate: sumSessions > 0 ? round1(Math.max(0, 100 - round1(sumWeightedEr / sumSessions))) : 0,
+      avgEngagementSec: sumSessions > 0 ? Math.round(sumTotalDur / sumSessions) : 0,
+      conversions: round1(sumConversions),
+      convRate: sumSessions > 0 ? round2((sumConversions / sumSessions) * 100) : 0,
+      revenue: round2(sumRevenue),
+    };
+
+    const payload = {
+      accountId: account.id,
+      accountEmail: account.email,
+      propertyId: cleanPropId,
+      propertyName,
+      urlMode: mode,
+      channelScope: scope,
+      ranges,
+      comparePrevious: Boolean(comparePrevious),
+      hasAnyRevenue,
+      summary,
+      rows,
+      checkedAt: Date.now(),
+    };
+
+    setCachedAnalyticsReport(cacheKey, 'ga4_url_list', payload);
+    setHotGa4Cache(cacheKey, payload, payload.checkedAt);
+    return {
+      ...payload,
+      fromCache: false,
+      cacheTier: 'live',
+      elapsedMs: Date.now() - tStart,
+    };
+  });
+}
+
+/**
+ * Full-Funnel Bulk URL Lookup (GSC × GA4 in Parallel):
+ * Runs `lookupGscUrlList` and `lookupGa4UrlList` concurrently on the EXACT same resolved date range
+ * and joins row-by-row on exact pasted URL index (#1 -> #N).
+ */
+export async function lookupFullFunnelUrlList({
+  accountId = '',
+  propertyId = '',
+  gscSiteCombo = '',
+  urls = [],
+  urlMode = 'landing_page',
+  channelScope = 'organic',
+  days = 28,
+  preset = '',
+  startDate = '',
+  endDate = '',
+  comparePrevious = true,
+  bypassCache = false,
+} = {}) {
+  const tStart = Date.now();
+  const cleanPropId = String(propertyId || '').replace(/^properties\//i, '').replace(/\D/g, '').trim();
+  if (!cleanPropId) {
+    throw new Error('Vui lòng chọn GA4 Property trước khi tra cứu Toàn Phễu theo List URL.');
+  }
+
+  const ga4Accounts = listGoogleOAuthAccounts('ga4', { includeTokens: false });
+  const ga4Acc =
+    (accountId && ga4Accounts.find((a) => a.id === accountId)) ||
+    ga4Accounts.find((a) => a.isPrimary) ||
+    ga4Accounts[0];
+  const propMeta = (ga4Acc?.resources || []).find((p) => p.propertyId === cleanPropId);
+  const propertyHint = `${propMeta?.displayName || ''} ${propMeta?.accountName || ''}`;
+
+  const matchedGsc = resolveMatchedGscSiteForHint({ gscSiteCombo, domainHint: propertyHint });
+  if (!matchedGsc) {
+    throw new Error(
+      'Chưa tìm thấy tài sản Google Search Console để ghép Toàn Phễu. Hãy kết nối Gmail bên mục Search Console (GSC) trước!'
+    );
+  }
+
+  // Align exact date range across BOTH GSC and GA4 so periods match 100%
+  const ranges = resolveGa4DateRanges({ days, preset, startDate, endDate });
+
+  const [gscRes, ga4Res] = await Promise.all([
+    lookupGscUrlList({
+      accountId: matchedGsc.accountId,
+      siteUrl: matchedGsc.siteUrl,
+      urls,
+      startDate: ranges.startDate,
+      endDate: ranges.endDate,
+      comparePrevious,
+      bypassCache,
+    }),
+    lookupGa4UrlList({
+      accountId: ga4Acc?.id || accountId,
+      propertyId: cleanPropId,
+      urls,
+      urlMode,
+      channelScope,
+      startDate: ranges.startDate,
+      endDate: ranges.endDate,
+      comparePrevious,
+      bypassCache,
+    }),
+  ]);
+
+  let matchedBothUrls = 0;
+  let gscMatchedUrls = 0;
+  let ga4MatchedUrls = 0;
+  let bothZeroUrls = 0;
+
+  const rows = (gscRes.rows || []).map((gr, idx) => {
+    const ar = ga4Res.rows?.[idx] || {};
+    const hasGsc = Boolean(gr.hasData);
+    const hasGa4 = Boolean(ar.hasData);
+    if (hasGsc) gscMatchedUrls++;
+    if (hasGa4) ga4MatchedUrls++;
+    if (hasGsc && hasGa4) matchedBothUrls++;
+    if (!hasGsc && !hasGa4) bothZeroUrls++;
+
+    const gscClicks = Number(gr.clicks || 0);
+    const ga4Sessions = Number(ar.sessions || 0);
+    const clickToSessionPct = gscClicks >= 1 ? round1((ga4Sessions / gscClicks) * 100) : null;
+
+    return {
+      index: idx,
+      inputUrl: gr.inputUrl || ar.inputUrl || '',
+      fullUrl: gr.url || ar.fullUrl || gr.path || '/',
+      path: gr.path || ar.path || '/',
+      pageTitle: ar.pageTitle || '',
+      hasGsc,
+      hasGa4,
+      hasAnyData: hasGsc || hasGa4,
+      gscClicks,
+      gscPrevClicks: gr.prevClicks ?? null,
+      gscClicksDelta: gr.clicksDelta ?? null,
+      gscClicksDeltaPct: gr.clicksDeltaPct ?? null,
+      gscImpressions: Number(gr.impressions || 0),
+      gscCtr: Number(gr.ctr || 0),
+      gscPosition: Number(gr.position || 0),
+      gscPositionDelta: gr.positionDelta ?? null,
+      ga4Sessions,
+      ga4PrevSessions: ar.prevSessions ?? null,
+      ga4SessionsDelta: ar.sessionsDelta ?? null,
+      ga4SessionsDeltaPct: ar.sessionsDeltaPct ?? null,
+      ga4Users: Number(ar.totalUsers || 0),
+      ga4Views: Number(ar.views || 0),
+      engagementRate: Number(ar.engagementRate || 0),
+      bounceRate: Number(ar.bounceRate || 0),
+      avgEngagementSec: Number(ar.avgEngagementSec || 0),
+      conversions: Number(ar.conversions || 0),
+      convRate: Number(ar.convRate || 0),
+      revenue: Number(ar.revenue || 0),
+      clickToSessionPct,
+    };
+  });
+
+  const gSum = gscRes.summary || {};
+  const aSum = ga4Res.summary || {};
+
+  return {
+    propertyId: cleanPropId,
+    propertyName: ga4Res.propertyName,
+    gscAccountId: matchedGsc.accountId,
+    gscSiteUrl: matchedGsc.siteUrl,
+    gscCleanDomain: matchedGsc.cleanDomain,
+    urlMode: ga4Res.urlMode,
+    channelScope: ga4Res.channelScope,
+    ranges,
+    comparePrevious: Boolean(comparePrevious),
+    hasAnyRevenue: Boolean(ga4Res.hasAnyRevenue),
+    fromCache: Boolean(gscRes.fromCache && ga4Res.fromCache),
+    elapsedMs: Date.now() - tStart,
+    summary: {
+      totalUrls: rows.length,
+      matchedBothUrls,
+      gscMatchedUrls,
+      ga4MatchedUrls,
+      bothZeroUrls,
+      duplicateRemoved: gSum.duplicateRemoved || 0,
+      gscClicks: gSum.clicks || 0,
+      gscPrevClicks: gSum.prevClicks ?? null,
+      gscClicksDelta: gSum.clicksDelta ?? null,
+      gscClicksDeltaPct: gSum.clicksDeltaPct ?? null,
+      gscImpressions: gSum.impressions || 0,
+      gscCtr: gSum.ctr || 0,
+      gscAvgPosition: gSum.avgPosition || 0,
+      ga4Sessions: aSum.sessions || 0,
+      ga4PrevSessions: aSum.prevSessions ?? null,
+      ga4SessionsDelta: aSum.sessionsDelta ?? null,
+      ga4SessionsDeltaPct: aSum.sessionsDeltaPct ?? null,
+      ga4Users: aSum.totalUsers || 0,
+      ga4Views: aSum.views || 0,
+      clickToSessionPct: (gSum.clicks || 0) > 0 ? round1(((aSum.sessions || 0) / gSum.clicks) * 100) : null,
+      engagementRate: aSum.engagementRate || 0,
+      avgEngagementSec: aSum.avgEngagementSec || 0,
+      conversions: aSum.conversions || 0,
+      convRate: aSum.convRate || 0,
+      revenue: aSum.revenue || 0,
+    },
+    rows,
+    checkedAt: Date.now(),
   };
 }

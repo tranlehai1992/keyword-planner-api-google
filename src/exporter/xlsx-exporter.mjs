@@ -1887,7 +1887,7 @@ export function generateSeoExcelBuffer(payload = {}) {
   if (mode === 'ga4_full_funnel') {
     return buildFullFunnelWorkbook(payload);
   }
-  if (mode === 'ga4_custom') {
+  if (mode === 'ga4_custom' || mode === 'url_list') {
     return buildGa4CustomWorkbook(payload);
   }
   if (mode === 'ga4') {

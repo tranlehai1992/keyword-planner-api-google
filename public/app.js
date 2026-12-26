@@ -42,6 +42,7 @@ const state = {
   settingsAccounts: [],
   serperPool: { accounts: [], totalAccounts: 0, activeCount: 0, totalRemainingCredits: 0 },
   geminiPool: { accounts: [], totalAccounts: 0, activeCount: 0, todayCallsTotal: 0 },
+  youtubePool: { accounts: [], totalAccounts: 0, activeCount: 0, totalDailyLimit: 0, todayUnitsUsed: 0, todayUnitsRemaining: 0 },
   uploadedCsvKeywords: [],
   uploadedCsvFileName: '',
   trendFocusKeyword: '',
@@ -387,7 +388,7 @@ function setThemeMode(mode) {
     // ignore storage errors
   }
   syncThemeUi();
-  if (state.keywords.length > 0) {
+  if (state.keywords.length > 0 && !['gsc', 'ga4', 'full_funnel', 'ga4_custom', 'youtube'].includes(state.workspaceMode)) {
     renderGroupTrendChart();
   }
   window.rerenderActiveAnalyticsCharts?.();
@@ -397,7 +398,9 @@ if (window.matchMedia) {
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
     if (state.themeMode === 'system') {
       syncThemeUi();
-      if (state.keywords.length > 0) renderGroupTrendChart();
+      if (state.keywords.length > 0 && !['gsc', 'ga4', 'full_funnel', 'ga4_custom', 'youtube'].includes(state.workspaceMode)) {
+        renderGroupTrendChart();
+      }
       window.rerenderActiveAnalyticsCharts?.();
     }
   });
@@ -471,6 +474,7 @@ function toggleInferredColumns(checked) {
   }
   applyFilters(false);
   window.onInferredToggleAnalytics?.(state.showInferred);
+  window.onInferredToggleYouTube?.(state.showInferred);
 }
 
 async function fetchSearchHistoryWithRetry(maxAttempts = 4) {
@@ -517,6 +521,7 @@ async function initApp() {
     const health = await apiFetch('/api/health');
     state.serverVersion = health.serverVersion || null;
     state.isRemote = Boolean(health.isRemote);
+    window.hydrateAuthStateFromHealth?.(health);
     if (Array.isArray(health.ga4SavedReports)) {
       state.ga4SavedReports = health.ga4SavedReports;
       window.hydrateGa4SavedReportsFromBootstrap?.(health.ga4SavedReports);
@@ -558,12 +563,27 @@ async function initApp() {
       if (oauthWarn) showToast(oauthWarn, 'error');
       return;
     }
+    if ((oauthFlag === 'yt_analytics_success' || oauthFlag === 'yt_analytics_missing_scope') && window.enterYouTubeWorkspace) {
+      window.enterYouTubeWorkspace('my_channel');
+      if (oauthFlag === 'yt_analytics_success') {
+        showToast(`Đã kết nối Gmail ${oauthEmail || ''} với YouTube Analytics (Kênh của tôi)!`, 'success');
+        if (!oauthWarn) {
+          setTimeout(() => window.runYouTubeOwnChannelAnalysis?.(false), 180);
+        }
+      }
+      if (oauthWarn) showToast(oauthWarn, 'error');
+      return;
+    }
     if (oauthFlag === 'success') {
       showToast('Đã kết nối OAuth Google Ads thành công!', 'success');
     }
 
-    // Start on a clean Quick Lookup Workspace (Phương án 1) instead of dumping old project table
-    enterQuickCleanWorkspace(false);
+    // Start on the user's first allowed workspace (Admin defaults to clean Quick Lookup)
+    if (typeof window.enterFirstAllowedWorkspace === 'function') {
+      window.enterFirstAllowedWorkspace();
+    } else {
+      enterQuickCleanWorkspace(false);
+    }
   } catch (err) {
     showToast('Lỗi khởi tạo: ' + err.message, 'error');
   }
@@ -708,7 +728,39 @@ function updateProviderBadges(providers) {
     }
   }
 
+  const navBadgeYouTube = document.getElementById('navBadgeYouTube');
+  if (navBadgeYouTube) {
+    const hasYtKey = Boolean(providers.youtube?.configured);
+    const hasYtOwn = Boolean(providers.youtubeAnalytics?.configured);
+    if (hasYtKey && hasYtOwn) {
+      navBadgeYouTube.style.display = 'inline-flex';
+      navBadgeYouTube.textContent = 'API+Kênh';
+    } else if (hasYtOwn) {
+      navBadgeYouTube.style.display = 'inline-flex';
+      const chCnt = Number(providers.youtubeAnalytics?.totalChannels || 0);
+      navBadgeYouTube.textContent = chCnt > 0 ? `${chCnt} kênh` : 'Kênh';
+    } else if (hasYtKey) {
+      navBadgeYouTube.style.display = 'inline-flex';
+      navBadgeYouTube.textContent = 'API';
+    } else {
+      navBadgeYouTube.style.display = 'none';
+    }
+  }
+
+  const navBadgeAdsTr = document.getElementById('navBadgeAdsTransparency');
+  if (navBadgeAdsTr) {
+    const srp = providers?.serpapi || {};
+    if (srp.configured) {
+      navBadgeAdsTr.style.display = 'inline-flex';
+      const cnt = Number(srp.activeCount || 0);
+      navBadgeAdsTr.textContent = cnt > 1 ? `${cnt} keys` : 'ON';
+    } else {
+      navBadgeAdsTr.style.display = 'none';
+    }
+  }
+
   window.onProvidersUpdatedAnalytics?.(providers);
+  window.onProvidersUpdatedYouTube?.(providers);
   window.syncAiChatWorkspaceBadge?.();
 }
 
@@ -745,6 +797,14 @@ function renderProjectSidebar() {
   if (navSerpList) {
     navSerpList.classList.toggle('active', state.workspaceMode === 'serp_list');
   }
+  const navYt = document.getElementById('btnNavYouTubeMode');
+  if (navYt) {
+    navYt.classList.toggle('active', state.workspaceMode === 'youtube');
+  }
+  const navAdsTr = document.getElementById('btnNavAdsTransparencyMode');
+  if (navAdsTr) {
+    navAdsTr.classList.toggle('active', state.workspaceMode === 'ads_transparency');
+  }
   const navGsc = document.getElementById('btnNavGscMode');
   if (navGsc) {
     navGsc.classList.toggle('active', state.workspaceMode === 'gsc');
@@ -775,6 +835,7 @@ function renderProjectSidebar() {
   listEl.innerHTML = state.projects
     .map((p) => {
       const isAct = state.workspaceMode === 'project' && state.activeProject?.id === p.id;
+      const canDelProj = !state.auth || state.auth.isAdmin;
       return `<div class="project-item ${isAct ? 'active' : ''}" onclick="selectProject('${esc(p.id)}')">
         <div style="min-width:0">
           <div class="project-item-name">${esc(p.name)}</div>
@@ -782,7 +843,7 @@ function renderProjectSidebar() {
         </div>
         <div class="project-item-right">
           <span class="project-count">${p.keywordCount || 0}</span>
-          <button type="button" class="project-del-mini" onclick="quickDeleteProjectFromSidebar(event, '${esc(p.id)}')" title="Xóa dự án này">×</button>
+          ${canDelProj ? `<button type="button" class="project-del-mini" onclick="quickDeleteProjectFromSidebar(event, '${esc(p.id)}')" title="Xóa dự án này">×</button>` : ''}
         </div>
       </div>`;
     })
@@ -795,11 +856,13 @@ function syncWorkspaceCardsUi() {
   const projCard = document.getElementById('projectWorkspaceCard');
   const gscSec = document.getElementById('gscWorkspaceSection');
   const ga4Sec = document.getElementById('ga4WorkspaceSection');
+  const ytSec = document.getElementById('youtubeWorkspaceSection');
   const kpiSec = document.getElementById('kpiGridSection');
   const chartsGrid = document.getElementById('analyticsChartsGrid');
   const kwBulkBar = document.getElementById('bulkActionBar');
   const kwTableSec = document.getElementById('tableWrapSection');
   const sideKwWrap = document.getElementById('sidebarKeywordControlsWrap');
+  const sideFilterBox = document.getElementById('sidebarFilterBox');
   const sideAnAccBox = document.getElementById('sidebarAnalyticsAccountBox');
   const btnAi = document.getElementById('btnAiCluster');
   const btnSerp = document.getElementById('btnSerpTop');
@@ -809,12 +872,17 @@ function syncWorkspaceCardsUi() {
   const isGa4Std = state.workspaceMode === 'ga4';
   const isGa4Family =
     isGa4Std || state.workspaceMode === 'full_funnel' || state.workspaceMode === 'ga4_custom';
+  const isYouTube = state.workspaceMode === 'youtube';
+  const isAdsTr = state.workspaceMode === 'ads_transparency';
+  const isYtFamily = isYouTube || isAdsTr;
   const isAnalytics = isGsc || isGa4Family;
+  const isDedicatedOther = isAnalytics || isYtFamily;
   const isProj = state.workspaceMode === 'project' && Boolean(state.activeProject);
   const isSerpList = state.workspaceMode === 'serp_list';
 
   if (gscSec) gscSec.style.display = isGsc ? 'flex' : 'none';
   if (ga4Sec) ga4Sec.style.display = isGa4Family ? 'flex' : 'none';
+  if (ytSec) ytSec.style.display = isYtFamily ? 'flex' : 'none';
   if (!isGsc) {
     const gscDock = document.getElementById('gscBulkDock');
     if (gscDock) gscDock.style.display = 'none';
@@ -823,13 +891,18 @@ function syncWorkspaceCardsUi() {
     const ga4Dock = document.getElementById('ga4BulkDock');
     if (ga4Dock) ga4Dock.style.display = 'none';
   }
+  if (!isYouTube) {
+    const ytDock = document.getElementById('ytBulkDock');
+    if (ytDock) ytDock.style.display = 'none';
+  }
 
   if (sideKwWrap) sideKwWrap.style.display = isAnalytics ? 'none' : 'flex';
+  if (sideFilterBox) sideFilterBox.style.display = isYtFamily ? 'none' : '';
   if (sideAnAccBox) sideAnAccBox.style.display = isAnalytics ? 'block' : 'none';
-  if (btnAi) btnAi.style.display = isAnalytics ? 'none' : '';
-  if (btnSerp) btnSerp.style.display = isAnalytics ? 'none' : '';
+  if (btnAi) btnAi.style.display = isDedicatedOther ? 'none' : '';
+  if (btnSerp) btnSerp.style.display = isDedicatedOther ? 'none' : '';
 
-  if (isAnalytics) {
+  if (isDedicatedOther) {
     if (quickCard) quickCard.style.display = 'none';
     if (serpListCard) serpListCard.style.display = 'none';
     if (projCard) projCard.style.display = 'none';
@@ -843,7 +916,7 @@ function syncWorkspaceCardsUi() {
     const serpBar = document.getElementById('serpRankOverviewBar');
     if (serpBar) serpBar.style.display = 'none';
     syncSerpQueueUi();
-    window.syncAnalyticsSidebarAccountBox?.();
+    if (isAnalytics) window.syncAnalyticsSidebarAccountBox?.();
     window.syncAiChatWorkspaceBadge?.();
     return;
   }
@@ -4424,6 +4497,24 @@ function updateProjectHeader() {
     return;
   }
 
+  if (state.workspaceMode === 'youtube') {
+    nameEl.textContent = 'Phân tích Từ khóa YouTube';
+    domEl.style.display = 'none';
+    if (editBtn) editBtn.style.display = 'none';
+    notesEl.textContent =
+      'Mở rộng YouTube Suggest VN (0đ) × Volume Google Ads (GỐC API) × Est. YT Vol & Điểm Nhu cầu [TỰ SUY] • Soi Top 10 Video & Tags đối thủ';
+    return;
+  }
+
+  if (state.workspaceMode === 'ads_transparency') {
+    nameEl.textContent = 'Soi Quảng Cáo Đối Thủ (Google Ads Transparency)';
+    domEl.style.display = 'none';
+    if (editBtn) editBtn.style.display = 'none';
+    notesEl.textContent =
+      'Tra cứu thư viện quảng cáo gốc Google đa nền tảng (YouTube • Google Search • Shopping • Play • Maps) • Tự lưu Lịch sử 30 ngày & trích Link Video YouTube';
+    return;
+  }
+
   if (state.workspaceMode === 'serp_list') {
     nameEl.textContent = 'Check Rank Từ khóa';
     domEl.style.display = 'none';
@@ -5766,6 +5857,11 @@ function renderGroupTrendChart() {
   const sec = document.getElementById('trendChartSection');
   const grid = document.getElementById('analyticsChartsGrid');
   if (!sec) return;
+
+  if (['gsc', 'ga4', 'full_funnel', 'ga4_custom', 'youtube'].includes(state.workspaceMode)) {
+    hideAnalyticsChartsGrid();
+    return;
+  }
 
   const usingSelection = state.selectedSet.size >= 2;
   const sourceList = usingSelection
@@ -7965,6 +8061,11 @@ function fmtShortDateVi(ts) {
 async function copyTableForGoogleSheets(forceSelectedOnly = false) {
   closeAllExportMenus();
 
+  if ((state.workspaceMode === 'youtube' || state.workspaceMode === 'ads_transparency') && window.copyYouTubeForGoogleSheets) {
+    await window.copyYouTubeForGoogleSheets();
+    return;
+  }
+
   if (state.workspaceMode === 'gsc' && window.copyGscForGoogleSheets) {
     await window.copyGscForGoogleSheets(forceSelectedOnly);
     return;
@@ -8424,6 +8525,11 @@ function compactItemForExcelExport(item) {
 async function exportExcelWorkbook(forceSelectedOnly = false) {
   closeAllExportMenus();
 
+  if ((state.workspaceMode === 'youtube' || state.workspaceMode === 'ads_transparency') && window.exportYouTubeExcel) {
+    await window.exportYouTubeExcel();
+    return;
+  }
+
   if (state.workspaceMode === 'gsc' && window.exportGscExcel) {
     await window.exportGscExcel(forceSelectedOnly);
     return;
@@ -8535,6 +8641,10 @@ async function exportExcelWorkbook(forceSelectedOnly = false) {
 // Excel CSV Export (UTF-8 BOM so Microsoft Excel renders Vietnamese accents properly)
 function exportCsvExcel(forceSelectedOnly = false) {
   closeAllExportMenus();
+  if ((state.workspaceMode === 'youtube' || state.workspaceMode === 'ads_transparency') && window.exportYouTubeCsv) {
+    window.exportYouTubeCsv();
+    return;
+  }
   if (state.workspaceMode === 'gsc' && window.exportGscCsv) {
     window.exportGscCsv(forceSelectedOnly);
     return;
@@ -8853,7 +8963,7 @@ async function confirmDeleteProject() {
 
 function switchSettingsTab(tabKey = 'ads') {
   const normalized = tabKey === 'seo' ? 'gsc' : tabKey;
-  const valid = ['ads', 'gsc', 'ga4', 'serp', 'gemini'];
+  const valid = ['ads', 'gsc', 'ga4', 'serp', 'gemini', 'youtube', 'serpapi'];
   const target = valid.includes(normalized) ? normalized : 'ads';
   document.querySelectorAll('#settingsTabsNav .settings-tab-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.stab === target);
@@ -8894,6 +9004,14 @@ function updateSettingsTabStatusDots(settingsData = null) {
 
   setDot('stabDot-serp', p.serpHub?.configured ? 'on' : '');
   setDot('stabDot-gemini', p.gemini?.configured ? 'on' : '');
+  setDot(
+    'stabDot-youtube',
+    p.youtube?.activeCount > 0 ? 'on' : p.youtube?.configured ? 'warn' : ''
+  );
+  setDot(
+    'stabDot-serpapi',
+    p.serpapi?.activeCount > 0 ? 'on' : p.serpapi?.configured ? 'warn' : ''
+  );
 }
 
 // Settings Modal
@@ -8989,19 +9107,48 @@ async function openSettingsModal(initialTab = null) {
       state.geminiPool = data.geminiPool;
     }
     renderGeminiAccountsTable();
+    const ytLblEl = document.getElementById('inpYouTubeQuickLabel');
+    if (ytLblEl) ytLblEl.value = '';
+    const ytKeyEl = document.getElementById('stYouTubeKey');
+    if (ytKeyEl) {
+      ytKeyEl.classList.add('is-masked');
+      ytKeyEl.value = '';
+    }
+    clearYouTubeTestStatus();
+    if (data.youtubePool) {
+      state.youtubePool = data.youtubePool;
+    }
+    renderYouTubeAccountsTable();
+
+    const srpLblEl = document.getElementById('inpSerpApiQuickLabel');
+    if (srpLblEl) srpLblEl.value = '';
+    const srpKeyEl = document.getElementById('stSerpApiKey');
+    if (srpKeyEl) {
+      srpKeyEl.classList.add('is-masked');
+      srpKeyEl.value = '';
+    }
+    clearSerpApiTestStatus();
+    if (data.serpapiPool) {
+      state.serpapiPool = data.serpapiPool;
+    }
+    renderSerpApiAccountsTable();
     updateSettingsTabStatusDots(data);
 
     let targetTab = 'ads';
     if (initialTab === true || initialTab === 'seo' || initialTab === 'gsc') {
       targetTab = 'gsc';
-    } else if (typeof initialTab === 'string' && ['ads', 'gsc', 'ga4', 'serp', 'gemini'].includes(initialTab)) {
+    } else if (typeof initialTab === 'string' && ['ads', 'gsc', 'ga4', 'serp', 'gemini', 'youtube', 'serpapi'].includes(initialTab)) {
       targetTab = initialTab;
     } else if (state.workspaceMode === 'gsc') {
       targetTab = 'gsc';
-    } else if (state.workspaceMode === 'ga4') {
+    } else if (state.workspaceMode === 'ga4' || state.workspaceMode === 'full_funnel' || state.workspaceMode === 'ga4_custom') {
       targetTab = 'ga4';
     } else if (state.workspaceMode === 'serp_list') {
       targetTab = 'serp';
+    } else if (state.workspaceMode === 'youtube') {
+      targetTab = 'youtube';
+    } else if (state.workspaceMode === 'ads_transparency') {
+      targetTab = 'serpapi';
     }
     switchSettingsTab(targetTab);
 
@@ -9113,8 +9260,17 @@ function clearServiceOAuthUi(service = 'gsc') {
 }
 
 function startIndependentSeoOAuth(service = 'gsc') {
+  const isAdmin = !state.auth || Boolean(state.auth.isAdmin);
   const svcInfo = service === 'ga4' ? state.providers?.ga4 : state.providers?.gsc;
+  if (!isAdmin && !svcInfo?.canSelfConnect) {
+    showToast('Tài khoản của bạn chưa được cấp quyền tự kết nối tài nguyên riêng cho dịch vụ này.', 'error');
+    return;
+  }
   if (!svcInfo?.hasClientCredentials) {
+    if (!isAdmin) {
+      showToast('Quản trị viên (Admin) chưa thiết lập cổng OAuth cho dịch vụ này. Vui lòng báo Admin cấu hình trước.', 'error');
+      return;
+    }
     showToast(
       service === 'ga4'
         ? 'Chưa có khóa OAuth cho GA4 — hãy kiểm tra Tab GA4 trong Cài đặt!'
@@ -10217,6 +10373,784 @@ async function deleteGeminiAccountUi(accId, label) {
   }
 }
 
+// ============================================================================
+// YouTube Data API v3 Multi-Key Pool & Real Daily Unit Ledger UI
+// ============================================================================
+
+function clearYouTubeTestStatus() {
+  const box = document.getElementById('youtubeTestResultBox');
+  if (box) {
+    box.style.display = 'none';
+    box.textContent = '';
+  }
+}
+
+function clearYouTubeModalTestStatus() {
+  const box = document.getElementById('youtubeModalResultBox');
+  if (box) {
+    box.style.display = 'none';
+    box.textContent = '';
+  }
+}
+
+async function openYouTubeManagerModal() {
+  clearYouTubeModalTestStatus();
+  const lblEl = document.getElementById('inpYouTubeModalLabel');
+  if (lblEl) lblEl.value = '';
+  const keyEl = document.getElementById('inpYouTubeModalKey');
+  if (keyEl) {
+    keyEl.classList.add('is-masked');
+    keyEl.value = '';
+    clearFieldError(keyEl);
+  }
+  const limEl = document.getElementById('inpYouTubeModalLimit');
+  if (limEl) limEl.value = '10000';
+  try {
+    const data = await apiFetch('/api/youtube/accounts');
+    if (data.youtubePool) state.youtubePool = data.youtubePool;
+    if (data.providers) updateProviderBadges(data.providers);
+  } catch {
+    // fallback to existing pool
+  }
+  renderYouTubeAccountsTable();
+  document.getElementById('youtubeManagerModal')?.classList.add('open');
+}
+
+function renderYouTubeExternalSummary(pool) {
+  const extWrap = document.getElementById('youtubeExternalStatsWrap');
+  if (!extWrap) return;
+
+  const accounts = pool?.accounts || [];
+  if (accounts.length === 0) {
+    extWrap.innerHTML = `
+      <div style="padding:10px 12px;border:1px dashed var(--border);border-radius:8px;background:var(--bg-input);font-size:12px;color:var(--text-muted);">
+        Chưa có khóa YouTube Data API v3 nào trong quỹ. Nhập <b>Project + YOUTUBE_API_KEY</b> ở khung bên dưới (10.000 units/ngày miễn phí mỗi Project) để mở khóa Soi Top 10 &amp; Săn Kênh Đối thủ!
+      </div>
+    `;
+    return;
+  }
+
+  const totalLimit = Number(pool.totalDailyLimit || 0);
+  const used = Number(pool.todayUnitsUsed || 0);
+  const rem = Number(pool.todayUnitsRemaining || 0);
+  const remPct = totalLimit > 0 ? Math.min(100, Math.max(0, Math.round((rem / totalLimit) * 100))) : 0;
+  const activeCnt = Number(pool.activeCount || 0);
+  const pri = pool.primaryAccount;
+  const remColor = remPct <= 15 ? 'var(--err-text)' : remPct <= 40 ? 'var(--warn-text)' : 'var(--ok-text)';
+
+  extWrap.innerHTML = `
+    <div class="serper-ext-stats">
+      <div class="serper-stat-tile">
+        <div class="serper-stat-lbl">Hạn mức Còn lại Hôm nay (PT)</div>
+        <div class="serper-stat-val" style="color:${remColor}">${fmtNum(rem)} <span style="font-size:12px;font-weight:500;color:var(--text-muted)">/ ${fmtNum(totalLimit)} u</span></div>
+        <div class="serper-stat-sub">Đã dùng: <b>${fmtNum(used)} u</b> • Còn ~${fmtNum(pool.estRemainingTop10 || 0)} lần Top 10</div>
+      </div>
+      <div class="serper-stat-tile">
+        <div class="serper-stat-lbl">Khóa Sẵn Sàng Xoay vòng</div>
+        <div class="serper-stat-val" style="color:${activeCnt > 0 ? 'var(--ok-text)' : 'var(--err-text)'}">${activeCnt} <span style="font-size:12px;font-weight:500;color:var(--text-muted)">/ ${accounts.length}</span></div>
+        <div class="serper-stat-sub">Tích lũy: ${fmtNum(pool.totalLifetimeUnits || 0)} units</div>
+      </div>
+      <div class="serper-stat-tile" style="cursor:pointer" onclick="openYouTubeManagerModal()" title="Bấm để mở bảng quản lý chi tiết &amp; đổi khóa ưu tiên">
+        <div class="serper-stat-lbl">Đang Gọi Ưu Tiên</div>
+        <div class="serper-stat-val" style="font-size:13px;color:#dc2626;margin-top:2px;">★ ${esc(pri?.label || 'Chưa có')}</div>
+        <div class="serper-stat-sub">${pri ? `${fmtNum(pri.todayUnits)} / ${fmtNum(pri.dailyLimit)} u` : ''} • Bấm để quản lý</div>
+      </div>
+    </div>
+    <div class="serper-total-bar" title="Còn lại ${remPct}% hạn mức YouTube Data API v3 hôm nay (${fmtNum(rem)} / ${fmtNum(totalLimit)} units)">
+      <div class="serper-total-fill" style="width:${remPct}%;background:${remColor === 'var(--err-text)' ? 'var(--err-text)' : remColor === 'var(--warn-text)' ? 'var(--warn-text)' : 'linear-gradient(90deg, var(--success), #34d399)'}"></div>
+    </div>
+  `;
+}
+
+function renderYouTubeAccountsTable(nextPool = null) {
+  if (nextPool) state.youtubePool = nextPool;
+  const pool = state.youtubePool || { accounts: [], activeCount: 0, totalDailyLimit: 0, todayUnitsUsed: 0, todayUnitsRemaining: 0 };
+  renderYouTubeExternalSummary(pool);
+  const wrap = document.getElementById('youtubeAccountsTableWrap');
+  const pill = document.getElementById('youtubePoolSummaryPill');
+  if (pill) {
+    if (pool.activeCount > 0) {
+      pill.className = 'status-pop-badge on';
+      pill.textContent = `${pool.activeCount}/${(pool.accounts || []).length} khóa sẵn sàng • Còn ${fmtNum(pool.todayUnitsRemaining)}/${fmtNum(pool.totalDailyLimit)} units`;
+    } else {
+      pill.className = 'status-pop-badge off';
+      pill.textContent = `0 khóa sẵn sàng (${(pool.accounts || []).length} khóa đã lưu)`;
+    }
+  }
+  if (!wrap) return;
+
+  const accounts = pool.accounts || [];
+  if (accounts.length === 0) {
+    wrap.innerHTML = `<div style="padding:14px;text-align:center;font-size:12px;color:var(--text-muted);border:1px dashed var(--border);border-radius:8px;">
+      Chưa có khóa YouTube Data API v3 nào. Nhập <b>Project / Tên gợi nhớ + YOUTUBE_API_KEY</b> ở trên rồi bấm <b>+ Thêm &amp; Test</b>!
+    </div>`;
+    return;
+  }
+
+  const rowsHtml = accounts
+    .map((acc) => {
+      let statusHtml = '';
+      if (acc.status === 'paused') {
+        statusHtml = '<span class="status-pop-badge off">⏸ Tạm tắt</span>';
+      } else if (acc.status === 'invalid') {
+        statusHtml = `<span class="status-pop-badge warn" style="color:var(--err-text);border-color:rgba(239,68,68,0.4);" title="${esc(acc.lastError)}">❌ Lỗi Key</span>`;
+      } else if (acc.status === 'quota_exhausted' || acc.remainingUnits <= 0) {
+        statusHtml = `<span class="status-pop-badge warn" title="${esc(acc.lastError || 'Hết hạn mức hôm nay — tự mở lại lúc 14h–15h VN')}">🟠 Hết units hôm nay</span>`;
+      } else {
+        statusHtml = '<span class="status-pop-badge on">🟢 Sẵn sàng</span>';
+      }
+
+      const priHtml = acc.isPrimary
+        ? '<span class="status-pop-badge on" title="Khóa đang được ưu tiên gọi đầu tiên">★ Đang dùng</span>'
+        : `<button type="button" class="mini-icon-btn" onclick="setPrimaryYouTubeAccountUi('${esc(acc.id)}')" title="Đặt làm khóa gọi ưu tiên đầu tiên">Chọn</button>`;
+
+      const timeSub = acc.lastUsedAt
+        ? `Dùng lúc ${fmtTimeShortVi(acc.lastUsedAt)}`
+        : acc.lastCheckedAt
+          ? `Test lúc ${fmtTimeShortVi(acc.lastCheckedAt)}`
+          : 'Chưa kiểm tra';
+
+      const pctUsed = Number(acc.usedPct || 0);
+      const barColor = pctUsed >= 90 ? 'var(--err-text)' : pctUsed >= 65 ? 'var(--warn-text)' : 'var(--primary)';
+      const safeLblJs = esc(acc.label).replace(/'/g, "\\'");
+      const resetBtn =
+        acc.status === 'quota_exhausted' || acc.todayUnits > 0
+          ? `<button type="button" class="mini-icon-btn" onclick="resetYouTubeQuotaUi('${esc(acc.id)}')" title="Đặt lại bộ đếm units hôm nay về 0 &amp; mở khóa Sẵn sàng">↺</button>`
+          : '';
+
+      return `<tr>
+        <td style="width:86px">${priHtml}</td>
+        <td>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span style="font-weight:600;color:var(--text)">${esc(acc.label)}</span>
+            <button type="button" class="mini-icon-btn" style="padding:0 5px;height:21px;" onclick="editYouTubeAccountUi('${esc(acc.id)}', '${safeLblJs}', ${Number(acc.dailyLimit || 10000)})" title="Sửa tên gợi nhớ hoặc hạn mức ngày">${ICON_PENCIL_MINI_SVG}</button>
+          </div>
+          <div style="font-size:10.5px;color:var(--text-muted)">${esc(timeSub)}</div>
+        </td>
+        <td><code style="font-size:11.5px;color:var(--text-secondary)">${esc(acc.apiKeyMasked)}</code></td>
+        <td style="min-width:165px;">
+          <div style="font-size:12px;display:flex;justify-content:space-between;gap:6px;">
+            <span><b>${fmtNum(acc.todayUnits)}</b> / ${fmtNum(acc.dailyLimit)} u</span>
+            <span style="color:var(--ok-text);font-weight:600;">còn ${fmtNum(acc.remainingUnits)}</span>
+          </div>
+          <div class="serper-total-bar" style="margin-top:4px;height:5px;">
+            <div class="serper-total-fill" style="width:${Math.min(100, pctUsed)}%;background:${barColor}"></div>
+          </div>
+          <div style="font-size:10.3px;color:var(--text-muted);margin-top:2px;">Tích lũy: ${fmtNum(acc.totalUnits || 0)} units</div>
+        </td>
+        <td>${statusHtml}</td>
+        <td style="text-align:right;white-space:nowrap;">
+          ${resetBtn}
+          <button type="button" class="mini-icon-btn" onclick="scanSingleYouTubeAccountUi('${esc(acc.id)}', this)" title="Kiểm tra kết nối trực tiếp khóa này (1 unit)">${ICON_SYNC_MINI_SVG}</button>
+          <button type="button" class="mini-icon-btn" onclick="togglePauseYouTubeAccountUi('${esc(acc.id)}', '${esc(acc.status)}')" title="${acc.status === 'paused' ? 'Bật lại khóa này' : 'Tạm ngưng dùng khóa này'}">${acc.status === 'paused' ? ICON_PLAY_MINI_SVG : ICON_PAUSE_MINI_SVG}</button>
+          <button type="button" class="mini-icon-btn" style="color:var(--err-text)" onclick="deleteYouTubeAccountUi('${esc(acc.id)}', '${safeLblJs}')" title="Xóa khóa này khỏi quỹ">${ICON_TRASH_MINI_SVG}</button>
+        </td>
+      </tr>`;
+    })
+    .join('');
+
+  wrap.innerHTML = `
+    <div class="serper-pool-wrap">
+      <table class="serper-pool-table" style="min-width:0;width:100%;">
+        <thead>
+          <tr>
+            <th>Ưu tiên</th>
+            <th>Project / Tên gợi nhớ</th>
+            <th>API Key</th>
+            <th>Đã dùng Hôm nay (00:00 PT)</th>
+            <th>Trạng thái</th>
+            <th style="text-align:right">Thao tác</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    </div>
+  `;
+}
+
+async function submitAddYouTubeAccountCommon({ labelInputId, keyInputId, limitInputId, btnId, resultBoxId }) {
+  const labelEl = document.getElementById(labelInputId);
+  const keyEl = document.getElementById(keyInputId);
+  const limEl = limitInputId ? document.getElementById(limitInputId) : null;
+  const btn = document.getElementById(btnId);
+  const box = document.getElementById(resultBoxId);
+
+  const label = labelEl?.value?.trim() || '';
+  const apiKey = keyEl?.value?.trim() || '';
+  const dailyLimit = limEl ? Number(limEl.value || 10000) : 10000;
+
+  if (!apiKey || apiKey.includes('••••')) {
+    flagEmptyInput(keyInputId, 'Vui lòng dán mã YOUTUBE_API_KEY (AIzaSy...) từ Google Cloud Console.');
+    return;
+  }
+
+  const origHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '⏳ Đang test (1u)...';
+  }
+  if (box) {
+    box.className = 'api-test-result info';
+    box.style.display = 'block';
+    box.textContent = 'Đang xác thực khóa YouTube Data API v3 (chỉ tốn 1 unit)...';
+  }
+
+  try {
+    const res = await apiFetch('/api/youtube/accounts', {
+      method: 'POST',
+      body: {
+        label: label || `YouTube Project #${(state.youtubePool?.accounts?.length || 0) + 1}`,
+        apiKey,
+        dailyLimit,
+      },
+    });
+    if (res.youtubePool) state.youtubePool = res.youtubePool;
+    if (res.providers) updateProviderBadges(res.providers);
+    renderYouTubeAccountsTable();
+    updateSettingsTabStatusDots();
+
+    if (labelEl) labelEl.value = '';
+    if (keyEl) keyEl.value = '';
+
+    if (res.verified) {
+      if (box) {
+        box.className = 'api-test-result ok';
+        box.style.display = 'block';
+        box.innerHTML = `✅ <b>Đã nạp &amp; kích hoạt khóa "${esc(res.account?.label)}"!</b> Sẵn sàng xoay vòng với hạn mức ${fmtNum(res.account?.dailyLimit || 10000)} units/ngày.`;
+      }
+      showToast(`Đã thêm khóa YouTube "${res.account?.label}" vào quỹ xoay vòng!`, 'success');
+    } else if (box) {
+      box.className = 'api-test-result err';
+      box.style.display = 'block';
+      box.innerHTML = `⚠️ Đã lưu nhưng khóa đang báo lỗi: <b>${esc(res.verifyError || 'Không hợp lệ hoặc hết quota')}</b>`;
+    }
+  } catch (err) {
+    if (box) {
+      box.className = 'api-test-result err';
+      box.style.display = 'block';
+      box.textContent = '❌ ' + err.message;
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  }
+}
+
+async function addYouTubeAccountQuickUi() {
+  await submitAddYouTubeAccountCommon({
+    labelInputId: 'inpYouTubeQuickLabel',
+    keyInputId: 'stYouTubeKey',
+    btnId: 'btnAddYouTubeQuick',
+    resultBoxId: 'youtubeTestResultBox',
+  });
+}
+
+async function addYouTubeAccountModalUi() {
+  await submitAddYouTubeAccountCommon({
+    labelInputId: 'inpYouTubeModalLabel',
+    keyInputId: 'inpYouTubeModalKey',
+    limitInputId: 'inpYouTubeModalLimit',
+    btnId: 'btnAddYouTubeAccModal',
+    resultBoxId: 'youtubeModalResultBox',
+  });
+}
+
+async function scanAllYouTubeAccountsUi() {
+  const btn = document.getElementById('btnScanAllYouTube');
+  const btnExt = document.getElementById('btnScanAllYouTubeExt');
+  if ((state.youtubePool?.accounts?.length || 0) === 0) {
+    showToast('Chưa có khóa YouTube nào trong quỹ để kiểm tra.', 'error');
+    return;
+  }
+  const orig = btn ? btn.textContent : '';
+  const origExt = btnExt ? btnExt.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang test...'; }
+  if (btnExt) { btnExt.disabled = true; btnExt.textContent = '⏳ Đang test...'; }
+  try {
+    const res = await apiFetch('/api/youtube/accounts/scan', { method: 'POST', body: {} });
+    if (res.youtubePool) state.youtubePool = res.youtubePool;
+    if (res.providers) updateProviderBadges(res.providers);
+    renderYouTubeAccountsTable();
+    updateSettingsTabStatusDots();
+    showToast(`Đã kiểm tra ${res.scannedCount} khóa YouTube: ${res.okCount} khóa sẵn sàng!`, 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = orig; }
+    if (btnExt) { btnExt.disabled = false; btnExt.textContent = origExt; }
+  }
+}
+
+async function scanSingleYouTubeAccountUi(accId, btnEl) {
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const res = await apiFetch('/api/youtube/accounts/scan', { method: 'POST', body: { id: accId } });
+    if (res.youtubePool) state.youtubePool = res.youtubePool;
+    if (res.providers) updateProviderBadges(res.providers);
+    renderYouTubeAccountsTable();
+    updateSettingsTabStatusDots();
+    const ok = res.singleResult?.ok;
+    showToast(ok ? 'Khóa YouTube hoạt động tốt (1 unit probe)!' : `Khóa báo lỗi: ${res.singleResult?.error || 'Lỗi'}`, ok ? 'success' : 'error');
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
+}
+
+async function setPrimaryYouTubeAccountUi(accId) {
+  try {
+    const res = await apiFetch(`/api/youtube/accounts/${accId}`, { method: 'PATCH', body: { setPrimary: true } });
+    if (res.youtubePool) state.youtubePool = res.youtubePool;
+    if (res.providers) updateProviderBadges(res.providers);
+    renderYouTubeAccountsTable();
+    showToast('Đã đổi khóa YouTube ưu tiên đầu tiên!', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function togglePauseYouTubeAccountUi(accId, currentStatus) {
+  const nextStatus = currentStatus === 'paused' ? 'active' : 'paused';
+  try {
+    const res = await apiFetch(`/api/youtube/accounts/${accId}`, { method: 'PATCH', body: { status: nextStatus } });
+    if (res.youtubePool) state.youtubePool = res.youtubePool;
+    if (res.providers) updateProviderBadges(res.providers);
+    renderYouTubeAccountsTable();
+    updateSettingsTabStatusDots();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function resetYouTubeQuotaUi(accId) {
+  try {
+    const res = await apiFetch(`/api/youtube/accounts/${accId}`, { method: 'PATCH', body: { resetQuota: true } });
+    if (res.youtubePool) state.youtubePool = res.youtubePool;
+    if (res.providers) updateProviderBadges(res.providers);
+    renderYouTubeAccountsTable();
+    updateSettingsTabStatusDots();
+    showToast('Đã đặt lại bộ đếm units hôm nay về 0 và mở lại trạng thái Sẵn sàng!', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function editYouTubeAccountUi(accId, currentLabel, currentLimit) {
+  const values = await openQuickInputDialog({
+    title: 'Chỉnh sửa khóa YouTube Data API v3',
+    subtitle: 'Đổi tên Project gợi nhớ hoặc chỉnh hạn mức units/ngày nếu Google Cloud Project được cấp quota cao hơn.',
+    confirmText: 'Lưu thay đổi',
+    fields: [
+      { key: 'label', label: 'Project / Tên gợi nhớ', value: currentLabel || '', required: true },
+      { key: 'dailyLimit', label: 'Hạn mức ngày (units)', type: 'number', value: String(currentLimit || 10000), required: true },
+    ],
+  });
+  if (!values) return;
+  try {
+    const res = await apiFetch(`/api/youtube/accounts/${accId}`, {
+      method: 'PATCH',
+      body: { label: values.label, dailyLimit: Number(values.dailyLimit || 10000) },
+    });
+    if (res.youtubePool) state.youtubePool = res.youtubePool;
+    if (res.providers) updateProviderBadges(res.providers);
+    renderYouTubeAccountsTable();
+    showToast('Đã cập nhật thông tin khóa YouTube!', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function deleteYouTubeAccountUi(accId, label) {
+  if (!confirm(`Xóa khóa YouTube "${label}" khỏi quỹ xoay vòng?`)) return;
+  try {
+    const res = await apiFetch(`/api/youtube/accounts/${accId}`, { method: 'DELETE' });
+    if (res.youtubePool) state.youtubePool = res.youtubePool;
+    if (res.providers) updateProviderBadges(res.providers);
+    renderYouTubeAccountsTable();
+    updateSettingsTabStatusDots();
+    showToast('Đã xóa khóa YouTube khỏi quỹ.', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+// ============================================================================
+// SerpApi Multi-Key Pool Manager UI (Google Ads Transparency Center — 250/mo)
+// ============================================================================
+
+function clearSerpApiTestStatus() {
+  const box = document.getElementById('serpapiTestResultBox');
+  if (box) {
+    box.style.display = 'none';
+    box.textContent = '';
+  }
+}
+
+function clearSerpApiModalTestStatus() {
+  const box = document.getElementById('serpapiModalResultBox');
+  if (box) {
+    box.style.display = 'none';
+    box.textContent = '';
+  }
+}
+
+async function openSerpApiManagerModal() {
+  clearSerpApiModalTestStatus();
+  const lblEl = document.getElementById('inpSerpApiModalLabel');
+  if (lblEl) lblEl.value = '';
+  const keyEl = document.getElementById('inpSerpApiModalKey');
+  if (keyEl) {
+    keyEl.classList.add('is-masked');
+    keyEl.value = '';
+    clearFieldError(keyEl);
+  }
+  try {
+    const data = await apiFetch('/api/serpapi/accounts');
+    if (data.serpapiPool) state.serpapiPool = data.serpapiPool;
+    if (data.providers) updateProviderBadges(data.providers);
+  } catch {
+    // fallback to existing pool
+  }
+  renderSerpApiAccountsTable();
+  document.getElementById('serpapiManagerModal')?.classList.add('open');
+}
+
+function renderSerpApiExternalSummary(pool) {
+  const extWrap = document.getElementById('serpapiExternalStatsWrap');
+  if (!extWrap) return;
+
+  const accounts = pool?.accounts || [];
+  if (accounts.length === 0) {
+    extWrap.innerHTML = `
+      <div style="padding:10px 12px;border:1px dashed var(--border);border-radius:8px;background:var(--bg-input);font-size:12px;color:var(--text-muted);">
+        Chưa có khóa SerpApi nào trong quỹ. Dán <b>Your Private API Key</b> ở khung bên dưới (250 lượt/tháng miễn phí — kiểm tra kết nối tốn 0 lượt) để bật Tab <b>5. 📢 Soi Ads Đối thủ</b> ngay trong công cụ!
+      </div>
+    `;
+    return;
+  }
+
+  const totalLimit = Number(pool.totalMonthlyLimit || 0);
+  const used = Number(pool.totalMonthUsage || 0);
+  const rem = Number(pool.totalRemaining || 0);
+  const remPct = totalLimit > 0 ? Math.min(100, Math.max(0, Math.round((rem / totalLimit) * 100))) : 0;
+  const activeCnt = Number(pool.activeCount || 0);
+  const pri = pool.primaryAccount;
+  const remColor = remPct <= 15 ? 'var(--err-text)' : remPct <= 40 ? 'var(--warn-text)' : 'var(--ok-text)';
+
+  extWrap.innerHTML = `
+    <div class="serper-ext-stats">
+      <div class="serper-stat-tile">
+        <div class="serper-stat-lbl">Lượt Còn lại Tháng này</div>
+        <div class="serper-stat-val" style="color:${remColor}">${fmtNum(rem)} <span style="font-size:12px;font-weight:500;color:var(--text-muted)">/ ${fmtNum(totalLimit)}</span></div>
+        <div class="serper-stat-sub">Đã dùng: <b>${fmtNum(used)}</b> lượt • 1 lượt = tối đa 40 mẫu Ads</div>
+      </div>
+      <div class="serper-stat-tile">
+        <div class="serper-stat-lbl">Khóa Sẵn Sàng Xoay vòng</div>
+        <div class="serper-stat-val" style="color:${activeCnt > 0 ? 'var(--ok-text)' : 'var(--err-text)'}">${activeCnt} <span style="font-size:12px;font-weight:500;color:var(--text-muted)">/ ${accounts.length}</span></div>
+        <div class="serper-stat-sub">Đệm SQLite: 7 ngày (chi tiết 30 ngày)</div>
+      </div>
+      <div class="serper-stat-tile" style="cursor:pointer" onclick="openSerpApiManagerModal()" title="Bấm để mở bảng quản lý chi tiết &amp; đổi khóa ưu tiên">
+        <div class="serper-stat-lbl">Đang Gọi Ưu Tiên</div>
+        <div class="serper-stat-val" style="font-size:13px;color:var(--warn-text);margin-top:2px;">★ ${esc(pri?.label || 'Chưa có')}</div>
+        <div class="serper-stat-sub">${pri ? `${esc(pri.planName || 'Free Plan')} • còn ${fmtNum(pri.remainingSearches)}` : ''}</div>
+      </div>
+    </div>
+    <div class="serper-total-bar" title="Còn lại ${remPct}% hạn mức SerpApi tháng này (${fmtNum(rem)} / ${fmtNum(totalLimit)} lượt)">
+      <div class="serper-total-fill" style="width:${remPct}%;background:${remColor === 'var(--err-text)' ? 'var(--err-text)' : remColor === 'var(--warn-text)' ? 'var(--warn-text)' : 'linear-gradient(90deg, var(--success), #34d399)'}"></div>
+    </div>
+  `;
+}
+
+function renderSerpApiAccountsTable(nextPool = null) {
+  if (nextPool) state.serpapiPool = nextPool;
+  const pool = state.serpapiPool || { accounts: [], activeCount: 0, totalMonthlyLimit: 0, totalMonthUsage: 0, totalRemaining: 0 };
+  renderSerpApiExternalSummary(pool);
+  const wrap = document.getElementById('serpapiAccountsTableWrap');
+  const pill = document.getElementById('serpapiPoolSummaryPill');
+  if (pill) {
+    if (pool.activeCount > 0) {
+      pill.className = 'status-pop-badge on';
+      pill.textContent = `${pool.activeCount}/${(pool.accounts || []).length} khóa sẵn sàng • Còn ${fmtNum(pool.totalRemaining)}/${fmtNum(pool.totalMonthlyLimit)} lượt`;
+    } else {
+      pill.className = 'status-pop-badge off';
+      pill.textContent = `0 khóa sẵn sàng (${(pool.accounts || []).length} khóa đã lưu)`;
+    }
+  }
+  if (!wrap) return;
+
+  const accounts = pool.accounts || [];
+  if (accounts.length === 0) {
+    wrap.innerHTML = `<div style="padding:14px;text-align:center;font-size:12px;color:var(--text-muted);border:1px dashed var(--border);border-radius:8px;">
+      Chưa có khóa SerpApi nào. Dán <b>Your Private API Key</b> ở trên rồi bấm <b>+ Thêm &amp; Kiểm tra</b>!
+    </div>`;
+    return;
+  }
+
+  const rowsHtml = accounts
+    .map((acc) => {
+      let statusHtml = '';
+      if (acc.status === 'paused') {
+        statusHtml = '<span class="status-pop-badge off">⏸ Tạm tắt</span>';
+      } else if (acc.status === 'invalid') {
+        statusHtml = `<span class="status-pop-badge warn" style="color:var(--err-text);border-color:rgba(239,68,68,0.4);" title="${esc(acc.lastError)}">❌ Lỗi Key</span>`;
+      } else if (acc.status === 'quota_exhausted' || acc.remainingSearches <= 0) {
+        statusHtml = `<span class="status-pop-badge warn" title="${esc(acc.lastError || 'Đã hết lượt tháng này — tự reset đầu chu kỳ tháng mới')}">🟠 Hết lượt tháng</span>`;
+      } else {
+        statusHtml = '<span class="status-pop-badge on">🟢 Sẵn sàng</span>';
+      }
+
+      const priHtml = acc.isPrimary
+        ? '<span class="status-pop-badge on" title="Khóa đang được ưu tiên gọi đầu tiên">★ Đang dùng</span>'
+        : `<button type="button" class="mini-icon-btn" onclick="setPrimarySerpApiAccountUi('${esc(acc.id)}')" title="Đặt làm khóa gọi ưu tiên đầu tiên">Chọn</button>`;
+
+      const timeSub = acc.lastUsedAt
+        ? `Dùng lúc ${fmtTimeShortVi(acc.lastUsedAt)}`
+        : acc.lastCheckedAt
+          ? `Đồng bộ lúc ${fmtTimeShortVi(acc.lastCheckedAt)}`
+          : 'Chưa đồng bộ';
+
+      const pctUsed = Number(acc.usedPct || 0);
+      const barColor = pctUsed >= 90 ? 'var(--err-text)' : pctUsed >= 65 ? 'var(--warn-text)' : 'var(--primary)';
+      const safeLblJs = esc(acc.label).replace(/'/g, "\\'");
+
+      return `<tr>
+        <td style="width:86px">${priHtml}</td>
+        <td>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span style="font-weight:600;color:var(--text)">${esc(acc.label)}</span>
+            <button type="button" class="mini-icon-btn" style="padding:0 5px;height:21px;" onclick="editSerpApiLabelUi('${esc(acc.id)}', '${safeLblJs}')" title="Sửa tên gợi nhớ">${ICON_PENCIL_MINI_SVG}</button>
+          </div>
+          <div style="font-size:10.5px;color:var(--text-muted)">${esc(acc.planName || 'Free Plan')} • ${esc(timeSub)}</div>
+        </td>
+        <td><code style="font-size:11.5px;color:var(--text-secondary)">${esc(acc.apiKeyMasked)}</code></td>
+        <td style="min-width:165px;">
+          <div style="font-size:12px;display:flex;justify-content:space-between;gap:6px;">
+            <span><b>${fmtNum(acc.thisMonthUsage)}</b> / ${fmtNum(acc.monthlyLimit)}</span>
+            <span style="color:var(--ok-text);font-weight:600;">còn ${fmtNum(acc.remainingSearches)}</span>
+          </div>
+          <div class="serper-total-bar" style="margin-top:4px;height:5px;">
+            <div class="serper-total-fill" style="width:${Math.min(100, pctUsed)}%;background:${barColor}"></div>
+          </div>
+        </td>
+        <td>${statusHtml}</td>
+        <td style="text-align:right;white-space:nowrap;">
+          <button type="button" class="mini-icon-btn" onclick="scanSingleSerpApiAccountUi('${esc(acc.id)}', this)" title="Đồng bộ số lượt thực từ /account.json (0 lượt)">${ICON_SYNC_MINI_SVG}</button>
+          <button type="button" class="mini-icon-btn" onclick="togglePauseSerpApiAccountUi('${esc(acc.id)}', '${esc(acc.status)}')" title="${acc.status === 'paused' ? 'Bật lại khóa này' : 'Tạm ngưng dùng khóa này'}">${acc.status === 'paused' ? ICON_PLAY_MINI_SVG : ICON_PAUSE_MINI_SVG}</button>
+          <button type="button" class="mini-icon-btn" style="color:var(--err-text)" onclick="deleteSerpApiAccountUi('${esc(acc.id)}', '${safeLblJs}')" title="Xóa khóa này khỏi quỹ">${ICON_TRASH_MINI_SVG}</button>
+        </td>
+      </tr>`;
+    })
+    .join('');
+
+  wrap.innerHTML = `
+    <div class="serper-pool-wrap">
+      <table class="serper-pool-table" style="min-width:0;width:100%;">
+        <thead>
+          <tr>
+            <th>Ưu tiên</th>
+            <th>Tài khoản / Gói</th>
+            <th>API Key</th>
+            <th>Hạn mức Tháng này</th>
+            <th>Trạng thái</th>
+            <th style="text-align:right">Thao tác</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    </div>
+  `;
+}
+
+async function submitAddSerpApiAccountCommon({ labelInputId, keyInputId, btnId, resultBoxId }) {
+  const labelEl = document.getElementById(labelInputId);
+  const keyEl = document.getElementById(keyInputId);
+  const btn = document.getElementById(btnId);
+  const box = document.getElementById(resultBoxId);
+
+  const label = labelEl?.value?.trim() || '';
+  const apiKey = keyEl?.value?.trim() || '';
+
+  if (!apiKey || apiKey.includes('••••')) {
+    flagEmptyInput(keyInputId, 'Vui lòng dán chuỗi Your Private API Key từ serpapi.com/manage-api-key.');
+    return;
+  }
+
+  const origHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '⏳ Đang kiểm tra...';
+  }
+  if (box) {
+    box.className = 'api-test-result info';
+    box.style.display = 'block';
+    box.textContent = 'Đang xác thực khóa qua /account.json của SerpApi (tốn 0 lượt)...';
+  }
+
+  try {
+    const res = await apiFetch('/api/serpapi/accounts', {
+      method: 'POST',
+      body: { label, apiKey },
+    });
+    if (res.serpapiPool) state.serpapiPool = res.serpapiPool;
+    if (res.providers) updateProviderBadges(res.providers);
+    renderSerpApiAccountsTable();
+    updateSettingsTabStatusDots();
+
+    if (labelEl) labelEl.value = '';
+    if (keyEl) keyEl.value = '';
+
+    if (res.verified) {
+      if (box) {
+        box.className = 'api-test-result ok';
+        box.style.display = 'block';
+        box.innerHTML = `✅ <b>Đã kích hoạt khóa "${esc(res.account?.label)}" (${esc(res.account?.planName || 'Free Plan')})!</b> Còn lại <b>${fmtNum(res.account?.remainingSearches || 0)} / ${fmtNum(res.account?.monthlyLimit || 250)}</b> lượt tháng này.`;
+      }
+      showToast(`Đã thêm khóa SerpApi "${res.account?.label}" thành công!`, 'success');
+    } else if (box) {
+      box.className = 'api-test-result err';
+      box.style.display = 'block';
+      box.innerHTML = `⚠️ Đã lưu nhưng khóa đang báo lỗi: <b>${esc(res.verifyError || 'Không hợp lệ hoặc hết lượt tháng')}</b>`;
+    }
+  } catch (err) {
+    if (box) {
+      box.className = 'api-test-result err';
+      box.style.display = 'block';
+      box.textContent = '❌ ' + err.message;
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  }
+}
+
+async function addSerpApiAccountQuickUi() {
+  await submitAddSerpApiAccountCommon({
+    labelInputId: 'inpSerpApiQuickLabel',
+    keyInputId: 'stSerpApiKey',
+    btnId: 'btnAddSerpApiQuick',
+    resultBoxId: 'serpapiTestResultBox',
+  });
+}
+
+async function addSerpApiAccountModalUi() {
+  await submitAddSerpApiAccountCommon({
+    labelInputId: 'inpSerpApiModalLabel',
+    keyInputId: 'inpSerpApiModalKey',
+    btnId: 'btnAddSerpApiAccModal',
+    resultBoxId: 'serpapiModalResultBox',
+  });
+}
+
+async function scanAllSerpApiAccountsUi() {
+  const btn = document.getElementById('btnScanAllSerpApi');
+  const btnExt = document.getElementById('btnScanAllSerpApiExt');
+  if ((state.serpapiPool?.accounts?.length || 0) === 0) {
+    showToast('Chưa có khóa SerpApi nào trong quỹ để đồng bộ.', 'error');
+    return;
+  }
+  const orig = btn ? btn.textContent : '';
+  const origExt = btnExt ? btnExt.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang đồng bộ...'; }
+  if (btnExt) { btnExt.disabled = true; btnExt.textContent = '⏳ Đang đồng bộ...'; }
+  try {
+    const res = await apiFetch('/api/serpapi/accounts/scan', { method: 'POST', body: {} });
+    if (res.serpapiPool) state.serpapiPool = res.serpapiPool;
+    if (res.providers) updateProviderBadges(res.providers);
+    renderSerpApiAccountsTable();
+    updateSettingsTabStatusDots();
+    showToast(`Đã đồng bộ ${res.scannedCount} khóa SerpApi (0 lượt): ${res.okCount} khóa sẵn sàng!`, 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = orig; }
+    if (btnExt) { btnExt.disabled = false; btnExt.textContent = origExt; }
+  }
+}
+
+async function scanSingleSerpApiAccountUi(accId, btnEl) {
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const res = await apiFetch('/api/serpapi/accounts/scan', { method: 'POST', body: { id: accId } });
+    if (res.serpapiPool) state.serpapiPool = res.serpapiPool;
+    if (res.providers) updateProviderBadges(res.providers);
+    renderSerpApiAccountsTable();
+    updateSettingsTabStatusDots();
+    const ok = res.singleResult?.ok;
+    showToast(
+      ok
+        ? `Đồng bộ xong: còn ${fmtNum(res.singleResult?.account?.remainingSearches || 0)} lượt tháng này!`
+        : `Khóa báo lỗi: ${res.singleResult?.error || 'Lỗi'}`,
+      ok ? 'success' : 'error'
+    );
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
+}
+
+async function setPrimarySerpApiAccountUi(accId) {
+  try {
+    const res = await apiFetch(`/api/serpapi/accounts/${accId}`, { method: 'PATCH', body: { setPrimary: true } });
+    if (res.serpapiPool) state.serpapiPool = res.serpapiPool;
+    if (res.providers) updateProviderBadges(res.providers);
+    renderSerpApiAccountsTable();
+    showToast('Đã đổi khóa SerpApi ưu tiên đầu tiên!', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function togglePauseSerpApiAccountUi(accId, currentStatus) {
+  const nextStatus = currentStatus === 'paused' ? 'active' : 'paused';
+  try {
+    const res = await apiFetch(`/api/serpapi/accounts/${accId}`, { method: 'PATCH', body: { status: nextStatus } });
+    if (res.serpapiPool) state.serpapiPool = res.serpapiPool;
+    if (res.providers) updateProviderBadges(res.providers);
+    renderSerpApiAccountsTable();
+    updateSettingsTabStatusDots();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function editSerpApiLabelUi(accId, currentLabel) {
+  const values = await openQuickInputDialog({
+    title: 'Đổi tên gợi nhớ khóa SerpApi',
+    confirmText: 'Lưu thay đổi',
+    fields: [{ key: 'label', label: 'Email / Tên gợi nhớ', value: currentLabel || '', required: true }],
+  });
+  if (!values) return;
+  try {
+    const res = await apiFetch(`/api/serpapi/accounts/${accId}`, { method: 'PATCH', body: { label: values.label } });
+    if (res.serpapiPool) state.serpapiPool = res.serpapiPool;
+    if (res.providers) updateProviderBadges(res.providers);
+    renderSerpApiAccountsTable();
+    showToast('Đã cập nhật tên gợi nhớ khóa SerpApi!', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function deleteSerpApiAccountUi(accId, label) {
+  if (!confirm(`Xóa khóa SerpApi "${label}" khỏi quỹ xoay vòng?`)) return;
+  try {
+    const res = await apiFetch(`/api/serpapi/accounts/${accId}`, { method: 'DELETE' });
+    if (res.serpapiPool) state.serpapiPool = res.serpapiPool;
+    if (res.providers) updateProviderBadges(res.providers);
+    renderSerpApiAccountsTable();
+    updateSettingsTabStatusDots();
+    showToast('Đã xóa khóa SerpApi khỏi quỹ.', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
 async function loadSettingsAdsAccounts() {
   const sel = document.getElementById('stAccountDropdown');
   sel.innerHTML = '<option value="">Đang tải danh sách tài khoản Google Ads...</option>';
@@ -10702,6 +11636,29 @@ Object.assign(window, {
   editGeminiLabelUi,
   deleteGeminiAccountUi,
   testGeminiApi,
+  clearYouTubeTestStatus,
+  clearYouTubeModalTestStatus,
+  openYouTubeManagerModal,
+  addYouTubeAccountQuickUi,
+  addYouTubeAccountModalUi,
+  scanAllYouTubeAccountsUi,
+  scanSingleYouTubeAccountUi,
+  setPrimaryYouTubeAccountUi,
+  togglePauseYouTubeAccountUi,
+  resetYouTubeQuotaUi,
+  editYouTubeAccountUi,
+  deleteYouTubeAccountUi,
+  clearSerpApiTestStatus,
+  clearSerpApiModalTestStatus,
+  openSerpApiManagerModal,
+  addSerpApiAccountQuickUi,
+  addSerpApiAccountModalUi,
+  scanAllSerpApiAccountsUi,
+  scanSingleSerpApiAccountUi,
+  setPrimarySerpApiAccountUi,
+  togglePauseSerpApiAccountUi,
+  editSerpApiLabelUi,
+  deleteSerpApiAccountUi,
   loadSettingsAdsAccounts,
   onPickSettingsAccount,
   saveApiSettings,

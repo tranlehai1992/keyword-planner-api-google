@@ -11,6 +11,8 @@ const METRICS_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days fresh threshold
 const METRICS_ARCHIVE_RETENTION_MS = 365 * 24 * 60 * 60 * 1000; // 365 days indexed archive retention in metrics_cache
 const SERP_TTL_MS = 7 * 24 * 60 * 60 * 1000;     // 7 days
 const ANALYTICS_TTL_MS = 24 * 60 * 60 * 1000;    // 24 hours max retention for GSC/GA4 report cache
+const LONG_REPORT_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days for yt_serp & ads_transparency
+const DETAIL_REPORT_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days for immutable creative details
 const MIN_COMPRESS_BYTES = 180;
 const FAST_BROTLI_THRESHOLD_BYTES = 3072;
 const BROTLI_OPTS = {
@@ -411,6 +413,66 @@ try {
         last_error TEXT DEFAULT '',
         created_at INTEGER NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS youtube_accounts (
+        id TEXT PRIMARY KEY,
+        label TEXT NOT NULL,
+        api_key TEXT NOT NULL,
+        daily_limit INTEGER NOT NULL DEFAULT 10000,
+        today_date_pt TEXT DEFAULT '',
+        today_units INTEGER NOT NULL DEFAULT 0,
+        total_units INTEGER NOT NULL DEFAULT 0,
+        status TEXT DEFAULT 'active',
+        is_primary INTEGER DEFAULT 0,
+        last_checked_at INTEGER DEFAULT 0,
+        last_used_at INTEGER DEFAULT 0,
+        last_error TEXT DEFAULT '',
+        created_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS serpapi_accounts (
+        id TEXT PRIMARY KEY,
+        label TEXT NOT NULL,
+        api_key TEXT NOT NULL,
+        plan_name TEXT DEFAULT 'Free Plan',
+        monthly_limit INTEGER NOT NULL DEFAULT 250,
+        this_month_usage INTEGER NOT NULL DEFAULT 0,
+        remaining_searches INTEGER NOT NULL DEFAULT 250,
+        total_searches INTEGER NOT NULL DEFAULT 0,
+        status TEXT DEFAULT 'active',
+        is_primary INTEGER DEFAULT 0,
+        last_checked_at INTEGER DEFAULT 0,
+        last_used_at INTEGER DEFAULT 0,
+        last_error TEXT DEFAULT '',
+        created_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS youtube_history (
+        id TEXT PRIMARY KEY,
+        mode TEXT NOT NULL DEFAULT 'expand',
+        query_label TEXT NOT NULL,
+        meta_json TEXT NOT NULL DEFAULT '{}',
+        item_count INTEGER NOT NULL DEFAULT 0,
+        payload_json TEXT NOT NULL DEFAULT '',
+        payload_blob BLOB DEFAULT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_yth_created ON youtube_history(created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS app_users (
+        id TEXT PRIMARY KEY,
+        username TEXT NOT NULL UNIQUE,
+        display_name TEXT NOT NULL DEFAULT '',
+        role TEXT NOT NULL DEFAULT 'seo',
+        password_hash TEXT NOT NULL,
+        is_active INTEGER NOT NULL DEFAULT 1,
+        token_version INTEGER NOT NULL DEFAULT 1,
+        permissions_json TEXT NOT NULL DEFAULT '{}',
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        last_login_at INTEGER DEFAULT 0
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_app_users_uname ON app_users(username);
     `);
 
     // Add binary Brotli BLOB columns to existing SQLite tables if upgrading from older schema
@@ -460,7 +522,14 @@ function optimizeAndMigrateSqliteStorage(db) {
     const delSerp = db.prepare(`DELETE FROM serp_cache WHERE cached_at < ?`).run(now - SERP_TTL_MS);
     let delAnalyticsChanges = 0;
     try {
-      const delAn = db.prepare(`DELETE FROM analytics_report_cache WHERE cached_at < ?`).run(now - ANALYTICS_TTL_MS);
+      const delAn = db
+        .prepare(
+          `DELETE FROM analytics_report_cache
+           WHERE (service = 'ads_transparency_detail' AND cached_at < ?)
+              OR (service IN ('yt_serp', 'ads_transparency') AND cached_at < ?)
+              OR (service NOT IN ('yt_serp', 'ads_transparency', 'ads_transparency_detail') AND cached_at < ?)`
+        )
+        .run(now - DETAIL_REPORT_CACHE_TTL_MS, now - LONG_REPORT_CACHE_TTL_MS, now - ANALYTICS_TTL_MS);
       delAnalyticsChanges = Number(delAn?.changes || 0);
     } catch {}
     let delEmptyChatChanges = 0;
@@ -580,6 +649,8 @@ function loadJsonStore() {
       searchHistory: [],
       serperAccounts: [],
       geminiAccounts: [],
+      youtubeAccounts: [],
+      serpapiAccounts: [],
       googleOAuthAccounts: [],
     };
   }
@@ -588,6 +659,8 @@ function loadJsonStore() {
     if (!Array.isArray(parsed.searchHistory)) parsed.searchHistory = [];
     if (!Array.isArray(parsed.serperAccounts)) parsed.serperAccounts = [];
     if (!Array.isArray(parsed.geminiAccounts)) parsed.geminiAccounts = [];
+    if (!Array.isArray(parsed.youtubeAccounts)) parsed.youtubeAccounts = [];
+    if (!Array.isArray(parsed.serpapiAccounts)) parsed.serpapiAccounts = [];
     if (!Array.isArray(parsed.googleOAuthAccounts)) parsed.googleOAuthAccounts = [];
     if (!parsed.analyticsCache || typeof parsed.analyticsCache !== 'object') parsed.analyticsCache = {};
     return parsed;
@@ -601,6 +674,8 @@ function loadJsonStore() {
       searchHistory: [],
       serperAccounts: [],
       geminiAccounts: [],
+      youtubeAccounts: [],
+      serpapiAccounts: [],
       googleOAuthAccounts: [],
     };
   }
@@ -2263,7 +2338,7 @@ export function upsertGoogleOAuthAccount({
 }) {
   const now = Date.now();
   const svc = String(service || '').trim().toLowerCase();
-  if (!['gsc', 'ga4'].includes(svc)) {
+  if (!['gsc', 'ga4', 'trends_bq', 'yt_analytics'].includes(svc)) {
     throw new Error(`Loại dịch vụ OAuth không hợp lệ: ${service}`);
   }
   const cleanEmail = String(email || '').trim().toLowerCase() || 'google-account';
@@ -2386,7 +2461,9 @@ export function deleteGoogleOAuthAccount(id) {
 }
 
 export function clearGoogleOAuthAccountsByServices(services = ['gsc', 'ga4']) {
-  const valid = (Array.isArray(services) ? services : []).filter((s) => s === 'gsc' || s === 'ga4');
+  const valid = (Array.isArray(services) ? services : []).filter((s) =>
+    ['gsc', 'ga4', 'trends_bq', 'yt_analytics'].includes(s)
+  );
   if (valid.length === 0) return 0;
   if (sqliteDb) {
     const placeholders = valid.map(() => '?').join(', ');
@@ -3525,6 +3602,1078 @@ export function deleteGeminiAccount(id) {
     setPrimaryGeminiAccount(nextPri.id);
   }
   return listGeminiAccounts({ includeRawKey: false });
+}
+
+// ============================================================================
+// Independent YouTube Research History (Brotli Compressed • Max 2,000 Sessions)
+// ============================================================================
+
+export const MAX_YOUTUBE_HISTORY = 2000;
+
+export function listYouTubeHistory(limit = 500) {
+  const cap = Math.min(MAX_YOUTUBE_HISTORY, Math.max(20, Number(limit) || 500));
+  if (sqliteDb) {
+    const rows = sqliteDb
+      .prepare(
+        `SELECT id, mode, query_label, meta_json, item_count, created_at
+         FROM youtube_history
+         ORDER BY created_at DESC
+         LIMIT ?`
+      )
+      .all(cap);
+    return rows.map((r) => {
+      let meta = {};
+      try {
+        meta = JSON.parse(r.meta_json || '{}');
+      } catch {}
+      return {
+        id: r.id,
+        mode: r.mode || 'expand',
+        queryLabel: r.query_label || '',
+        meta,
+        itemCount: Number(r.item_count || 0),
+        createdAt: Number(r.created_at || 0),
+      };
+    });
+  }
+  const store = loadJsonStore();
+  return (store.youtubeHistory || [])
+    .slice(0, cap)
+    .map(({ payload, payloadPacked, ...summary }) => summary);
+}
+
+export function getYouTubeHistoryEntry(id) {
+  if (!id) return null;
+  if (sqliteDb) {
+    const r = sqliteDb.prepare(`SELECT * FROM youtube_history WHERE id = ?`).get(id);
+    if (!r) return null;
+    let meta = {};
+    try {
+      meta = JSON.parse(r.meta_json || '{}');
+    } catch {}
+    return {
+      id: r.id,
+      mode: r.mode || 'expand',
+      queryLabel: r.query_label || '',
+      meta,
+      itemCount: Number(r.item_count || 0),
+      payload: unpackPayloadFromSqlite(r.payload_blob, r.payload_json, null),
+      createdAt: Number(r.created_at || 0),
+    };
+  }
+  const store = loadJsonStore();
+  const hit = (store.youtubeHistory || []).find((h) => h.id === id);
+  if (!hit) return null;
+  const { payloadPacked, ...rest } = hit;
+  return {
+    ...rest,
+    payload: payloadPacked ? unpackPayloadFromJsonStore(payloadPacked, null) : hit.payload || null,
+  };
+}
+
+export function saveYouTubeHistoryEntry({
+  mode = 'expand',
+  queryLabel = '',
+  meta = {},
+  itemCount = 0,
+  payload = null,
+} = {}) {
+  const now = Date.now();
+  const id = `yth_${now.toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+  const cleanMode = ['expand', 'bulk_list', 'channel_outlier', 'ads_transparency'].includes(mode) ? mode : 'expand';
+  const cleanLabel = String(queryLabel || 'Phiên YouTube').trim().slice(0, 140);
+  const count = Number(itemCount || 0);
+
+  if (sqliteDb) {
+    const packed = packPayloadForSqlite(payload);
+    sqliteDb.runWriteTransaction(() => {
+      sqliteDb
+        .prepare(
+          `INSERT INTO youtube_history (id, mode, query_label, meta_json, item_count, payload_json, payload_blob, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(id, cleanMode, cleanLabel, JSON.stringify(meta || {}), count, packed.text, packed.blob, now);
+
+      sqliteDb
+        .prepare(
+          `DELETE FROM youtube_history WHERE id NOT IN (
+             SELECT id FROM youtube_history ORDER BY created_at DESC LIMIT ?
+           )`
+        )
+        .run(MAX_YOUTUBE_HISTORY);
+    });
+    return {
+      id,
+      mode: cleanMode,
+      queryLabel: cleanLabel,
+      meta: meta || {},
+      itemCount: count,
+      createdAt: now,
+    };
+  }
+
+  const store = loadJsonStore();
+  const arr = Array.isArray(store.youtubeHistory) ? store.youtubeHistory : [];
+  arr.unshift({
+    id,
+    mode: cleanMode,
+    queryLabel: cleanLabel,
+    meta: meta || {},
+    itemCount: count,
+    payloadPacked: packPayloadForJsonStore(payload),
+    createdAt: now,
+  });
+  store.youtubeHistory = arr.slice(0, MAX_YOUTUBE_HISTORY);
+  saveJsonStore(store);
+  return {
+    id,
+    mode: cleanMode,
+    queryLabel: cleanLabel,
+    meta: meta || {},
+    itemCount: count,
+    createdAt: now,
+  };
+}
+
+export function findMatchingYouTubeHistoryEntry(mode = 'ads_transparency', querySig = '', maxAgeMs = 30 * 86_400_000) {
+  const cleanSig = String(querySig || '').trim();
+  if (!cleanSig) return null;
+  const cutoff = Number.isFinite(maxAgeMs) ? Date.now() - maxAgeMs : 0;
+  const list = listYouTubeHistory(500);
+  for (const h of list) {
+    if (h.mode !== mode) continue;
+    if (cutoff > 0 && Number(h.createdAt || 0) < cutoff) continue;
+    if (String(h.meta?.querySig || '').trim() === cleanSig) {
+      return getYouTubeHistoryEntry(h.id);
+    }
+  }
+  return null;
+}
+
+export function updateYouTubeHistoryPayload(id, payload, { itemCount, meta, queryLabel, createdAt } = {}) {
+  if (!id || !payload) return false;
+  if (sqliteDb) {
+    const packed = packPayloadForSqlite(payload);
+    const sets = ['payload_json = ?', 'payload_blob = ?'];
+    const args = [packed.text, packed.blob];
+    if (itemCount !== undefined) {
+      sets.push('item_count = ?');
+      args.push(Number(itemCount || 0));
+    }
+    if (meta !== undefined) {
+      sets.push('meta_json = ?');
+      args.push(JSON.stringify(meta || {}));
+    }
+    if (queryLabel !== undefined && String(queryLabel).trim()) {
+      sets.push('query_label = ?');
+      args.push(String(queryLabel).trim().slice(0, 140));
+    }
+    if (createdAt !== undefined && Number(createdAt) > 0) {
+      sets.push('created_at = ?');
+      args.push(Number(createdAt));
+    }
+    args.push(id);
+    const res = sqliteDb.prepare(`UPDATE youtube_history SET ${sets.join(', ')} WHERE id = ?`).run(...args);
+    return Number(res?.changes || 0) > 0;
+  }
+  const store = loadJsonStore();
+  const idx = (store.youtubeHistory || []).findIndex((h) => h.id === id);
+  if (idx < 0) return false;
+  store.youtubeHistory[idx].payloadPacked = packPayloadForJsonStore(payload);
+  if (itemCount !== undefined) store.youtubeHistory[idx].itemCount = Number(itemCount || 0);
+  if (meta !== undefined) store.youtubeHistory[idx].meta = meta || {};
+  if (queryLabel !== undefined && String(queryLabel).trim()) {
+    store.youtubeHistory[idx].queryLabel = String(queryLabel).trim().slice(0, 140);
+  }
+  if (createdAt !== undefined && Number(createdAt) > 0) store.youtubeHistory[idx].createdAt = Number(createdAt);
+  saveJsonStore(store);
+  return true;
+}
+
+export function deleteYouTubeHistoryEntry(id) {
+  if (!id) return listYouTubeHistory();
+  if (sqliteDb) {
+    sqliteDb.prepare(`DELETE FROM youtube_history WHERE id = ?`).run(id);
+    return listYouTubeHistory();
+  }
+  const store = loadJsonStore();
+  store.youtubeHistory = (store.youtubeHistory || []).filter((h) => h.id !== id);
+  saveJsonStore(store);
+  return listYouTubeHistory();
+}
+
+export function clearYouTubeHistory(mode = 'all') {
+  const cleanMode = ['expand', 'bulk_list', 'channel_outlier', 'ads_transparency'].includes(mode) ? mode : 'all';
+  if (sqliteDb) {
+    if (cleanMode === 'all') {
+      sqliteDb.prepare(`DELETE FROM youtube_history`).run();
+    } else {
+      sqliteDb.prepare(`DELETE FROM youtube_history WHERE mode = ?`).run(cleanMode);
+    }
+    return listYouTubeHistory();
+  }
+  const store = loadJsonStore();
+  store.youtubeHistory =
+    cleanMode === 'all' ? [] : (store.youtubeHistory || []).filter((h) => h.mode !== cleanMode);
+  saveJsonStore(store);
+  return listYouTubeHistory();
+}
+
+// ============================================================================
+// Multi-Account YouTube Data API v3 Key Pool & Exact Daily Unit Ledger (PT Reset)
+// ============================================================================
+
+export function getYouTubePtDateKey(ts = Date.now()) {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Los_Angeles',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date(ts));
+  } catch {
+    return new Date(ts - 8 * 3600 * 1000).toISOString().slice(0, 10);
+  }
+}
+
+function maskYouTubePoolKey(key = '') {
+  const s = String(key || '').trim();
+  if (!s) return '';
+  if (s.length <= 8) return '••••••••';
+  return `${s.slice(0, 5)}••••••••${s.slice(-4)}`;
+}
+
+function mapYouTubeAccountRow(row, includeKey = false, todayPt = getYouTubePtDateKey()) {
+  if (!row) return null;
+  const rawDate = row.today_date_pt ?? row.todayDatePt ?? '';
+  const isNewDay = Boolean(rawDate && rawDate !== todayPt);
+  const dailyLimit = Math.max(100, Number(row.daily_limit ?? row.dailyLimit ?? 10000));
+  const todayUnits = isNewDay ? 0 : Math.max(0, Number(row.today_units ?? row.todayUnits ?? 0));
+  let status = row.status || 'active';
+  if (isNewDay && status === 'quota_exhausted') {
+    status = 'active';
+  }
+  const remainingUnits = status === 'paused' || status === 'invalid' ? 0 : Math.max(0, dailyLimit - todayUnits);
+  const apiKeyRaw = String(row.api_key ?? row.apiKey ?? '').trim();
+
+  const mapped = {
+    id: row.id,
+    label: row.label || 'YouTube API Key',
+    apiKeyMasked: maskYouTubePoolKey(apiKeyRaw),
+    dailyLimit,
+    todayDatePt: todayPt,
+    todayUnits,
+    remainingUnits,
+    usedPct: dailyLimit > 0 ? Math.min(100, Math.round((todayUnits / dailyLimit) * 1000) / 10) : 0,
+    totalUnits: Math.max(0, Number(row.total_units ?? row.totalUnits ?? 0)),
+    status,
+    isPrimary: Boolean(row.is_primary ?? row.isPrimary ?? 0),
+    lastCheckedAt: Number(row.last_checked_at ?? row.lastCheckedAt ?? 0),
+    lastUsedAt: Number(row.last_used_at ?? row.lastUsedAt ?? 0),
+    lastError: isNewDay && status === 'active' ? '' : (row.last_error ?? row.lastError ?? ''),
+    createdAt: Number(row.created_at ?? row.createdAt ?? 0),
+  };
+  if (includeKey) mapped.apiKey = apiKeyRaw;
+  return mapped;
+}
+
+export function listYouTubeAccounts({ includeKeys = false } = {}) {
+  const todayPt = getYouTubePtDateKey();
+  if (sqliteDb) {
+    // Auto-reset exhausted keys on new Pacific Time day
+    try {
+      sqliteDb
+        .prepare(
+          `UPDATE youtube_accounts
+           SET today_units = 0,
+               today_date_pt = ?,
+               status = CASE WHEN status = 'quota_exhausted' THEN 'active' ELSE status END,
+               last_error = CASE WHEN status = 'quota_exhausted' THEN '' ELSE last_error END
+           WHERE today_date_pt != '' AND today_date_pt != ?`
+        )
+        .run(todayPt, todayPt);
+    } catch {}
+
+    const rows = sqliteDb
+      .prepare(`SELECT * FROM youtube_accounts ORDER BY is_primary DESC, created_at ASC`)
+      .all();
+    return rows.map((r) => mapYouTubeAccountRow(r, includeKeys, todayPt));
+  }
+
+  const store = loadJsonStore();
+  let changed = false;
+  for (const a of store.youtubeAccounts || []) {
+    if (a.todayDatePt && a.todayDatePt !== todayPt) {
+      a.todayUnits = 0;
+      a.todayDatePt = todayPt;
+      if (a.status === 'quota_exhausted') {
+        a.status = 'active';
+        a.lastError = '';
+      }
+      changed = true;
+    }
+  }
+  if (changed) saveJsonStore(store);
+  return (store.youtubeAccounts || [])
+    .slice()
+    .sort((a, b) => Number(Boolean(b.isPrimary)) - Number(Boolean(a.isPrimary)) || (a.createdAt || 0) - (b.createdAt || 0))
+    .map((r) => mapYouTubeAccountRow(r, includeKeys, todayPt));
+}
+
+export function getYouTubeAccountById(id, includeKey = false) {
+  if (!id) return null;
+  const todayPt = getYouTubePtDateKey();
+  if (sqliteDb) {
+    const r = sqliteDb.prepare(`SELECT * FROM youtube_accounts WHERE id = ?`).get(id);
+    return mapYouTubeAccountRow(r, includeKey, todayPt);
+  }
+  const store = loadJsonStore();
+  const hit = (store.youtubeAccounts || []).find((a) => a.id === id);
+  return mapYouTubeAccountRow(hit, includeKey, todayPt);
+}
+
+export function upsertYouTubeAccount({
+  id = '',
+  label = '',
+  apiKey = '',
+  dailyLimit,
+  todayUnits,
+  status,
+  isPrimary,
+  lastCheckedAt,
+  lastError,
+  resetQuota = false,
+} = {}) {
+  const now = Date.now();
+  const todayPt = getYouTubePtDateKey(now);
+  const cleanKey = String(apiKey || '').trim();
+
+  const existingAll = listYouTubeAccounts({ includeKeys: true });
+  let existing = id ? existingAll.find((a) => a.id === id) : null;
+  if (!existing && cleanKey) {
+    existing = existingAll.find((a) => a.apiKey === cleanKey) || null;
+  }
+
+  const finalId = existing?.id || id || `ytk_${now.toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+  const finalKey = cleanKey || existing?.apiKey || '';
+  if (!finalKey) throw new Error('Thiếu mã YOUTUBE_API_KEY.');
+
+  const finalLabel = String(label || existing?.label || `YouTube Project #${existingAll.length + 1}`).trim().slice(0, 70);
+  const finalLimit = Math.max(100, Number(dailyLimit ?? existing?.dailyLimit ?? 10000) || 10000);
+  const finalTodayUnits = resetQuota
+    ? 0
+    : todayUnits !== undefined
+      ? Math.max(0, Number(todayUnits || 0))
+      : existing?.todayUnits || 0;
+  const finalTotalUnits = existing?.totalUnits || 0;
+  const finalStatus = resetQuota
+    ? 'active'
+    : status || existing?.status || 'active';
+  const finalPrimary =
+    isPrimary !== undefined ? Boolean(isPrimary) : existing ? Boolean(existing.isPrimary) : existingAll.length === 0;
+  const finalChecked = lastCheckedAt !== undefined ? Number(lastCheckedAt) : existing?.lastCheckedAt || 0;
+  const finalUsed = existing?.lastUsedAt || 0;
+  const finalErr = resetQuota ? '' : lastError !== undefined ? String(lastError || '') : existing?.lastError || '';
+  const createdAt = existing?.createdAt || now;
+
+  if (sqliteDb) {
+    sqliteDb.runWriteTransaction(() => {
+      if (finalPrimary) {
+        sqliteDb.prepare(`UPDATE youtube_accounts SET is_primary = 0`).run();
+      }
+      sqliteDb
+        .prepare(
+          `INSERT INTO youtube_accounts
+             (id, label, api_key, daily_limit, today_date_pt, today_units, total_units, status, is_primary, last_checked_at, last_used_at, last_error, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             label = excluded.label,
+             api_key = excluded.api_key,
+             daily_limit = excluded.daily_limit,
+             today_date_pt = excluded.today_date_pt,
+             today_units = excluded.today_units,
+             status = excluded.status,
+             is_primary = excluded.is_primary,
+             last_checked_at = excluded.last_checked_at,
+             last_error = excluded.last_error`
+        )
+        .run(
+          finalId,
+          finalLabel,
+          finalKey,
+          finalLimit,
+          todayPt,
+          finalTodayUnits,
+          finalTotalUnits,
+          finalStatus,
+          finalPrimary ? 1 : 0,
+          finalChecked,
+          finalUsed,
+          finalErr,
+          createdAt
+        );
+    });
+    return getYouTubeAccountById(finalId, false);
+  }
+
+  const store = loadJsonStore();
+  if (!Array.isArray(store.youtubeAccounts)) store.youtubeAccounts = [];
+  if (finalPrimary) store.youtubeAccounts.forEach((a) => (a.isPrimary = false));
+  const rec = {
+    id: finalId,
+    label: finalLabel,
+    apiKey: finalKey,
+    dailyLimit: finalLimit,
+    todayDatePt: todayPt,
+    todayUnits: finalTodayUnits,
+    totalUnits: finalTotalUnits,
+    status: finalStatus,
+    isPrimary: finalPrimary,
+    lastCheckedAt: finalChecked,
+    lastUsedAt: finalUsed,
+    lastError: finalErr,
+    createdAt,
+  };
+  const idx = store.youtubeAccounts.findIndex((a) => a.id === finalId);
+  if (idx >= 0) store.youtubeAccounts[idx] = rec;
+  else store.youtubeAccounts.push(rec);
+  saveJsonStore(store);
+  return mapYouTubeAccountRow(rec, false, todayPt);
+}
+
+export function setPrimaryYouTubeAccount(id) {
+  if (!id) return listYouTubeAccounts();
+  if (sqliteDb) {
+    sqliteDb.runWriteTransaction(() => {
+      sqliteDb.prepare(`UPDATE youtube_accounts SET is_primary = 0`).run();
+      sqliteDb.prepare(`UPDATE youtube_accounts SET is_primary = 1 WHERE id = ?`).run(id);
+    });
+    return listYouTubeAccounts();
+  }
+  const store = loadJsonStore();
+  for (const a of store.youtubeAccounts || []) {
+    a.isPrimary = a.id === id;
+  }
+  saveJsonStore(store);
+  return listYouTubeAccounts();
+}
+
+export function deleteYouTubeAccount(id) {
+  if (!id) return listYouTubeAccounts();
+  if (sqliteDb) {
+    sqliteDb.prepare(`DELETE FROM youtube_accounts WHERE id = ?`).run(id);
+    const rem = listYouTubeAccounts();
+    if (rem.length > 0 && !rem.some((a) => a.isPrimary)) {
+      setPrimaryYouTubeAccount(rem[0].id);
+    }
+    return listYouTubeAccounts();
+  }
+  const store = loadJsonStore();
+  store.youtubeAccounts = (store.youtubeAccounts || []).filter((a) => a.id !== id);
+  if (store.youtubeAccounts.length > 0 && !store.youtubeAccounts.some((a) => a.isPrimary)) {
+    store.youtubeAccounts[0].isPrimary = true;
+  }
+  saveJsonStore(store);
+  return listYouTubeAccounts();
+}
+
+export function recordYouTubeAccountUsage(id, unitsCost = 1) {
+  const cost = Math.max(0, Math.round(Number(unitsCost || 0)));
+  if (!id || cost <= 0) return;
+  const now = Date.now();
+  const todayPt = getYouTubePtDateKey(now);
+  if (sqliteDb) {
+    const row = sqliteDb.prepare(`SELECT daily_limit, today_date_pt, today_units, status FROM youtube_accounts WHERE id = ?`).get(id);
+    if (!row) return;
+    const prevUnits = row.today_date_pt === todayPt ? Number(row.today_units || 0) : 0;
+    const nextUnits = prevUnits + cost;
+    const limit = Math.max(100, Number(row.daily_limit || 10000));
+    const nextStatus = row.status === 'active' && nextUnits >= limit ? 'quota_exhausted' : row.status;
+    sqliteDb
+      .prepare(
+        `UPDATE youtube_accounts
+         SET today_date_pt = ?, today_units = ?, total_units = total_units + ?, status = ?, last_used_at = ?
+         WHERE id = ?`
+      )
+      .run(todayPt, nextUnits, cost, nextStatus, now, id);
+    return;
+  }
+  const store = loadJsonStore();
+  const hit = (store.youtubeAccounts || []).find((a) => a.id === id);
+  if (!hit) return;
+  const prevUnits = hit.todayDatePt === todayPt ? Number(hit.todayUnits || 0) : 0;
+  hit.todayDatePt = todayPt;
+  hit.todayUnits = prevUnits + cost;
+  hit.totalUnits = Number(hit.totalUnits || 0) + cost;
+  hit.lastUsedAt = now;
+  if (hit.status === 'active' && hit.todayUnits >= Number(hit.dailyLimit || 10000)) {
+    hit.status = 'quota_exhausted';
+  }
+  saveJsonStore(store);
+}
+
+export function markYouTubeAccountQuotaExhausted(id, errorMsg = '') {
+  if (!id) return;
+  const now = Date.now();
+  const todayPt = getYouTubePtDateKey(now);
+  if (sqliteDb) {
+    sqliteDb
+      .prepare(
+        `UPDATE youtube_accounts
+         SET status = 'quota_exhausted', today_date_pt = ?, today_units = daily_limit, last_error = ?, last_used_at = ?
+         WHERE id = ?`
+      )
+      .run(todayPt, String(errorMsg || 'Đã chạm hạn mức 10.000 units hôm nay (PT)').slice(0, 260), now, id);
+    return;
+  }
+  const store = loadJsonStore();
+  const hit = (store.youtubeAccounts || []).find((a) => a.id === id);
+  if (hit) {
+    hit.status = 'quota_exhausted';
+    hit.todayDatePt = todayPt;
+    hit.todayUnits = Number(hit.dailyLimit || 10000);
+    hit.lastError = String(errorMsg || '').slice(0, 260);
+    hit.lastUsedAt = now;
+    saveJsonStore(store);
+  }
+}
+
+export function markYouTubeAccountInvalid(id, errorMsg = '') {
+  if (!id) return;
+  const now = Date.now();
+  if (sqliteDb) {
+    sqliteDb
+      .prepare(`UPDATE youtube_accounts SET status = 'invalid', last_error = ?, last_checked_at = ? WHERE id = ?`)
+      .run(String(errorMsg || 'API Key không hợp lệ').slice(0, 260), now, id);
+    return;
+  }
+  const store = loadJsonStore();
+  const hit = (store.youtubeAccounts || []).find((a) => a.id === id);
+  if (hit) {
+    hit.status = 'invalid';
+    hit.lastError = String(errorMsg || '').slice(0, 260);
+    hit.lastCheckedAt = now;
+    saveJsonStore(store);
+  }
+}
+
+// ============================================================================
+// Multi-Account SerpApi Key Pool (Google Ads Transparency Center — 250/month Free)
+// ============================================================================
+
+function maskSerpApiPoolKey(key = '') {
+  const s = String(key || '').trim();
+  if (!s) return '';
+  if (s.length <= 10) return '••••••••';
+  return `${s.slice(0, 6)}••••••••${s.slice(-4)}`;
+}
+
+function mapSerpApiAccountRow(row, includeKey = false) {
+  if (!row) return null;
+  const monthlyLimit = Math.max(1, Number(row.monthly_limit ?? row.monthlyLimit ?? 250));
+  const thisMonthUsage = Math.max(0, Number(row.this_month_usage ?? row.thisMonthUsage ?? 0));
+  const status = row.status || 'active';
+  const rawRemaining = Number(row.remaining_searches ?? row.remainingSearches ?? Math.max(0, monthlyLimit - thisMonthUsage));
+  const remainingSearches = status === 'paused' || status === 'invalid' ? 0 : Math.max(0, rawRemaining);
+  const apiKeyRaw = String(row.api_key ?? row.apiKey ?? '').trim();
+
+  const mapped = {
+    id: row.id,
+    label: row.label || 'SerpApi Free',
+    apiKeyMasked: maskSerpApiPoolKey(apiKeyRaw),
+    planName: row.plan_name ?? row.planName ?? 'Free Plan',
+    monthlyLimit,
+    thisMonthUsage,
+    remainingSearches,
+    usedPct: monthlyLimit > 0 ? Math.min(100, Math.round((thisMonthUsage / monthlyLimit) * 1000) / 10) : 0,
+    totalSearches: Math.max(0, Number(row.total_searches ?? row.totalSearches ?? 0)),
+    status,
+    isPrimary: Boolean(row.is_primary ?? row.isPrimary ?? 0),
+    lastCheckedAt: Number(row.last_checked_at ?? row.lastCheckedAt ?? 0),
+    lastUsedAt: Number(row.last_used_at ?? row.lastUsedAt ?? 0),
+    lastError: row.last_error ?? row.lastError ?? '',
+    createdAt: Number(row.created_at ?? row.createdAt ?? 0),
+  };
+  if (includeKey) mapped.apiKey = apiKeyRaw;
+  return mapped;
+}
+
+export function listSerpApiAccounts({ includeKeys = false } = {}) {
+  if (sqliteDb) {
+    const rows = sqliteDb
+      .prepare(`SELECT * FROM serpapi_accounts ORDER BY is_primary DESC, created_at ASC`)
+      .all();
+    return rows.map((r) => mapSerpApiAccountRow(r, includeKeys));
+  }
+  const store = loadJsonStore();
+  return (store.serpapiAccounts || [])
+    .slice()
+    .sort((a, b) => Number(Boolean(b.isPrimary)) - Number(Boolean(a.isPrimary)) || (a.createdAt || 0) - (b.createdAt || 0))
+    .map((r) => mapSerpApiAccountRow(r, includeKeys));
+}
+
+export function getSerpApiAccountById(id, includeKey = false) {
+  if (!id) return null;
+  if (sqliteDb) {
+    const r = sqliteDb.prepare(`SELECT * FROM serpapi_accounts WHERE id = ?`).get(id);
+    return mapSerpApiAccountRow(r, includeKey);
+  }
+  const store = loadJsonStore();
+  const hit = (store.serpapiAccounts || []).find((a) => a.id === id);
+  return mapSerpApiAccountRow(hit, includeKey);
+}
+
+export function upsertSerpApiAccount({
+  id = '',
+  label = '',
+  apiKey = '',
+  planName,
+  monthlyLimit,
+  thisMonthUsage,
+  remainingSearches,
+  status,
+  isPrimary,
+  lastCheckedAt,
+  lastError,
+} = {}) {
+  const now = Date.now();
+  const cleanKey = String(apiKey || '').trim();
+  const existingAll = listSerpApiAccounts({ includeKeys: true });
+  let existing = id ? existingAll.find((a) => a.id === id) : null;
+  if (!existing && cleanKey) {
+    existing = existingAll.find((a) => a.apiKey === cleanKey) || null;
+  }
+
+  const finalId = existing?.id || id || `srpa_${now.toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+  const finalKey = cleanKey || existing?.apiKey || '';
+  if (!finalKey) throw new Error('Thiếu mã SERPAPI_API_KEY.');
+
+  const finalLabel = String(label || existing?.label || `SerpApi #${existingAll.length + 1}`).trim().slice(0, 70);
+  const finalPlan = String(planName || existing?.planName || 'Free Plan').trim().slice(0, 60);
+  const finalLimit = Math.max(1, Number(monthlyLimit ?? existing?.monthlyLimit ?? 250) || 250);
+  const finalUsage =
+    thisMonthUsage !== undefined ? Math.max(0, Number(thisMonthUsage || 0)) : existing?.thisMonthUsage || 0;
+  const finalRem =
+    remainingSearches !== undefined
+      ? Math.max(0, Number(remainingSearches || 0))
+      : existing
+        ? existing.remainingSearches
+        : Math.max(0, finalLimit - finalUsage);
+  const finalTotal = existing?.totalSearches || 0;
+  const finalStatus = status || existing?.status || (finalRem > 0 ? 'active' : 'quota_exhausted');
+  const finalPrimary =
+    isPrimary !== undefined ? Boolean(isPrimary) : existing ? Boolean(existing.isPrimary) : existingAll.length === 0;
+  const finalChecked = lastCheckedAt !== undefined ? Number(lastCheckedAt) : existing?.lastCheckedAt || 0;
+  const finalUsed = existing?.lastUsedAt || 0;
+  const finalErr = lastError !== undefined ? String(lastError || '') : existing?.lastError || '';
+  const createdAt = existing?.createdAt || now;
+
+  if (sqliteDb) {
+    sqliteDb.runWriteTransaction(() => {
+      if (finalPrimary) {
+        sqliteDb.prepare(`UPDATE serpapi_accounts SET is_primary = 0`).run();
+      }
+      sqliteDb
+        .prepare(
+          `INSERT INTO serpapi_accounts
+             (id, label, api_key, plan_name, monthly_limit, this_month_usage, remaining_searches, total_searches, status, is_primary, last_checked_at, last_used_at, last_error, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             label = excluded.label,
+             api_key = excluded.api_key,
+             plan_name = excluded.plan_name,
+             monthly_limit = excluded.monthly_limit,
+             this_month_usage = excluded.this_month_usage,
+             remaining_searches = excluded.remaining_searches,
+             status = excluded.status,
+             is_primary = excluded.is_primary,
+             last_checked_at = excluded.last_checked_at,
+             last_error = excluded.last_error`
+        )
+        .run(
+          finalId,
+          finalLabel,
+          finalKey,
+          finalPlan,
+          finalLimit,
+          finalUsage,
+          finalRem,
+          finalTotal,
+          finalStatus,
+          finalPrimary ? 1 : 0,
+          finalChecked,
+          finalUsed,
+          finalErr,
+          createdAt
+        );
+    });
+    return getSerpApiAccountById(finalId, false);
+  }
+
+  const store = loadJsonStore();
+  if (!Array.isArray(store.serpapiAccounts)) store.serpapiAccounts = [];
+  if (finalPrimary) store.serpapiAccounts.forEach((a) => (a.isPrimary = false));
+  const rec = {
+    id: finalId,
+    label: finalLabel,
+    apiKey: finalKey,
+    planName: finalPlan,
+    monthlyLimit: finalLimit,
+    thisMonthUsage: finalUsage,
+    remainingSearches: finalRem,
+    totalSearches: finalTotal,
+    status: finalStatus,
+    isPrimary: finalPrimary,
+    lastCheckedAt: finalChecked,
+    lastUsedAt: finalUsed,
+    lastError: finalErr,
+    createdAt,
+  };
+  const idx = store.serpapiAccounts.findIndex((a) => a.id === finalId);
+  if (idx >= 0) store.serpapiAccounts[idx] = rec;
+  else store.serpapiAccounts.push(rec);
+  saveJsonStore(store);
+  return mapSerpApiAccountRow(rec, false);
+}
+
+export function setPrimarySerpApiAccount(id) {
+  if (!id) return listSerpApiAccounts();
+  if (sqliteDb) {
+    sqliteDb.runWriteTransaction(() => {
+      sqliteDb.prepare(`UPDATE serpapi_accounts SET is_primary = 0`).run();
+      sqliteDb.prepare(`UPDATE serpapi_accounts SET is_primary = 1 WHERE id = ?`).run(id);
+    });
+    return listSerpApiAccounts();
+  }
+  const store = loadJsonStore();
+  for (const a of store.serpapiAccounts || []) {
+    a.isPrimary = a.id === id;
+  }
+  saveJsonStore(store);
+  return listSerpApiAccounts();
+}
+
+export function deleteSerpApiAccount(id) {
+  if (!id) return listSerpApiAccounts();
+  if (sqliteDb) {
+    sqliteDb.prepare(`DELETE FROM serpapi_accounts WHERE id = ?`).run(id);
+    const rem = listSerpApiAccounts();
+    if (rem.length > 0 && !rem.some((a) => a.isPrimary)) {
+      setPrimarySerpApiAccount(rem[0].id);
+    }
+    return listSerpApiAccounts();
+  }
+  const store = loadJsonStore();
+  store.serpapiAccounts = (store.serpapiAccounts || []).filter((a) => a.id !== id);
+  if (store.serpapiAccounts.length > 0 && !store.serpapiAccounts.some((a) => a.isPrimary)) {
+    store.serpapiAccounts[0].isPrimary = true;
+  }
+  saveJsonStore(store);
+  return listSerpApiAccounts();
+}
+
+export function recordSerpApiAccountUsage(id, searchesCost = 1) {
+  const cost = Math.max(0, Math.round(Number(searchesCost || 0)));
+  if (!id || cost <= 0) return;
+  const now = Date.now();
+  if (sqliteDb) {
+    const row = sqliteDb
+      .prepare(`SELECT this_month_usage, remaining_searches, status FROM serpapi_accounts WHERE id = ?`)
+      .get(id);
+    if (!row) return;
+    const nextUsage = Math.max(0, Number(row.this_month_usage || 0)) + cost;
+    const nextRem = Math.max(0, Number(row.remaining_searches || 0) - cost);
+    const nextStatus = row.status === 'active' && nextRem <= 0 ? 'quota_exhausted' : row.status;
+    sqliteDb
+      .prepare(
+        `UPDATE serpapi_accounts
+         SET this_month_usage = ?, remaining_searches = ?, total_searches = total_searches + ?, status = ?, last_used_at = ?
+         WHERE id = ?`
+      )
+      .run(nextUsage, nextRem, cost, nextStatus, now, id);
+    return;
+  }
+  const store = loadJsonStore();
+  const hit = (store.serpapiAccounts || []).find((a) => a.id === id);
+  if (!hit) return;
+  hit.thisMonthUsage = Math.max(0, Number(hit.thisMonthUsage || 0)) + cost;
+  hit.remainingSearches = Math.max(0, Number(hit.remainingSearches || 0) - cost);
+  hit.totalSearches = Math.max(0, Number(hit.totalSearches || 0)) + cost;
+  hit.lastUsedAt = now;
+  if (hit.status === 'active' && hit.remainingSearches <= 0) {
+    hit.status = 'quota_exhausted';
+  }
+  saveJsonStore(store);
+}
+
+export function markSerpApiAccountQuotaExhausted(id, errorMsg = '') {
+  if (!id) return;
+  const now = Date.now();
+  if (sqliteDb) {
+    sqliteDb
+      .prepare(
+        `UPDATE serpapi_accounts
+         SET status = 'quota_exhausted', remaining_searches = 0, last_error = ?, last_used_at = ?
+         WHERE id = ?`
+      )
+      .run(String(errorMsg || 'Đã hết lượt tháng này trên SerpApi').slice(0, 260), now, id);
+    return;
+  }
+  const store = loadJsonStore();
+  const hit = (store.serpapiAccounts || []).find((a) => a.id === id);
+  if (hit) {
+    hit.status = 'quota_exhausted';
+    hit.remainingSearches = 0;
+    hit.lastError = String(errorMsg || '').slice(0, 260);
+    hit.lastUsedAt = now;
+    saveJsonStore(store);
+  }
+}
+
+export function markSerpApiAccountInvalid(id, errorMsg = '') {
+  if (!id) return;
+  const now = Date.now();
+  if (sqliteDb) {
+    sqliteDb
+      .prepare(`UPDATE serpapi_accounts SET status = 'invalid', last_error = ?, last_checked_at = ? WHERE id = ?`)
+      .run(String(errorMsg || 'SerpApi API Key không hợp lệ').slice(0, 260), now, id);
+    return;
+  }
+  const store = loadJsonStore();
+  const hit = (store.serpapiAccounts || []).find((a) => a.id === id);
+  if (hit) {
+    hit.status = 'invalid';
+    hit.lastError = String(errorMsg || '').slice(0, 260);
+    hit.lastCheckedAt = now;
+    saveJsonStore(store);
+  }
+}
+
+// ============================================================================
+// Team User Accounts & Permissions (Stored in Core DB for Cross-PC Portability)
+// ============================================================================
+
+function mapAppUserRow(row, includeHash = false) {
+  if (!row) return null;
+  let permissions = {};
+  try {
+    permissions =
+      typeof row.permissions_json === 'string'
+        ? JSON.parse(row.permissions_json || '{}')
+        : row.permissions || {};
+  } catch {
+    permissions = {};
+  }
+  const out = {
+    id: row.id,
+    username: String(row.username || '').trim().toLowerCase(),
+    displayName: row.display_name ?? row.displayName ?? row.username ?? '',
+    role: row.role || 'seo',
+    isActive: Boolean(row.is_active ?? row.isActive ?? 1),
+    tokenVersion: Number(row.token_version ?? row.tokenVersion ?? 1),
+    permissions,
+    createdAt: Number(row.created_at ?? row.createdAt ?? 0),
+    updatedAt: Number(row.updated_at ?? row.updatedAt ?? 0),
+    lastLoginAt: Number(row.last_login_at ?? row.lastLoginAt ?? 0),
+  };
+  if (includeHash) {
+    out.passwordHash = row.password_hash ?? row.passwordHash ?? '';
+  }
+  return out;
+}
+
+export function countAppUsers() {
+  if (sqliteDb) {
+    const r = sqliteDb.prepare(`SELECT COUNT(*) AS cnt FROM app_users`).get();
+    return Number(r?.cnt || 0);
+  }
+  const store = loadJsonStore();
+  return Array.isArray(store.appUsers) ? store.appUsers.length : 0;
+}
+
+export function listAppUsers() {
+  if (sqliteDb) {
+    const rows = sqliteDb
+      .prepare(`SELECT * FROM app_users ORDER BY CASE WHEN role = 'admin' THEN 0 ELSE 1 END, created_at ASC`)
+      .all();
+    return rows.map((r) => mapAppUserRow(r, false));
+  }
+  const store = loadJsonStore();
+  return (store.appUsers || []).map((r) => mapAppUserRow(r, false));
+}
+
+export function getAppUserById(id, { includeHash = false } = {}) {
+  if (!id) return null;
+  if (sqliteDb) {
+    const row = sqliteDb.prepare(`SELECT * FROM app_users WHERE id = ?`).get(id);
+    return mapAppUserRow(row, includeHash);
+  }
+  const store = loadJsonStore();
+  const hit = (store.appUsers || []).find((u) => u.id === id);
+  return mapAppUserRow(hit, includeHash);
+}
+
+export function getAppUserByUsername(username, { includeHash = false } = {}) {
+  const clean = String(username || '').trim().toLowerCase();
+  if (!clean) return null;
+  if (sqliteDb) {
+    const row = sqliteDb.prepare(`SELECT * FROM app_users WHERE username = ?`).get(clean);
+    return mapAppUserRow(row, includeHash);
+  }
+  const store = loadJsonStore();
+  const hit = (store.appUsers || []).find((u) => String(u.username || '').toLowerCase() === clean);
+  return mapAppUserRow(hit, includeHash);
+}
+
+export function createAppUser({
+  username,
+  displayName = '',
+  role = 'seo',
+  passwordHash,
+  isActive = true,
+  permissions = {},
+} = {}) {
+  const cleanUser = String(username || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '');
+  if (!cleanUser || cleanUser.length < 3 || cleanUser.length > 32) {
+    throw new Error('Tên đăng nhập phải dài 3–32 ký tự (chỉ gồm chữ không dấu, số, dấu chấm, gạch ngang, gạch dưới).');
+  }
+  if (cleanUser === 'local_admin') {
+    throw new Error('Tên đăng nhập này được hệ thống dành riêng.');
+  }
+  if (!passwordHash) {
+    throw new Error('Thiếu mật khẩu hợp lệ cho tài khoản mới.');
+  }
+  const existing = getAppUserByUsername(cleanUser);
+  if (existing) {
+    throw new Error(`Tên đăng nhập "${cleanUser}" đã tồn tại.`);
+  }
+
+  const now = Date.now();
+  const id = `usr_${now.toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+  const cleanRole = ['admin', 'seo', 'content', 'custom'].includes(role) ? role : 'seo';
+  const cleanDisplay = String(displayName || cleanUser).trim().slice(0, 60) || cleanUser;
+  const activeFlag = isActive ? 1 : 0;
+  const permJson = JSON.stringify(permissions || {});
+
+  if (sqliteDb) {
+    sqliteDb
+      .prepare(
+        `INSERT INTO app_users (id, username, display_name, role, password_hash, is_active, token_version, permissions_json, created_at, updated_at, last_login_at)
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 0)`
+      )
+      .run(id, cleanUser, cleanDisplay, cleanRole, passwordHash, activeFlag, permJson, now, now);
+    return getAppUserById(id, { includeHash: false });
+  }
+
+  const store = loadJsonStore();
+  if (!Array.isArray(store.appUsers)) store.appUsers = [];
+  const rec = {
+    id,
+    username: cleanUser,
+    displayName: cleanDisplay,
+    role: cleanRole,
+    passwordHash,
+    isActive: Boolean(isActive),
+    tokenVersion: 1,
+    permissions: permissions || {},
+    createdAt: now,
+    updatedAt: now,
+    lastLoginAt: 0,
+  };
+  store.appUsers.push(rec);
+  saveJsonStore(store);
+  return mapAppUserRow(rec, false);
+}
+
+export function updateAppUser(id, updates = {}) {
+  const existing = getAppUserById(id, { includeHash: true });
+  if (!existing) throw new Error('Không tìm thấy tài khoản cần cập nhật.');
+
+  const now = Date.now();
+  const nextDisplay =
+    updates.displayName !== undefined
+      ? String(updates.displayName || existing.username).trim().slice(0, 60) || existing.username
+      : existing.displayName;
+  const nextRole =
+    updates.role !== undefined && ['admin', 'seo', 'content', 'custom'].includes(updates.role)
+      ? updates.role
+      : existing.role;
+  const nextActive = updates.isActive !== undefined ? Boolean(updates.isActive) : existing.isActive;
+  const nextHash = updates.passwordHash ? String(updates.passwordHash) : existing.passwordHash;
+  const nextPerms = updates.permissions !== undefined ? updates.permissions : existing.permissions;
+  const bumpVersion = Boolean(updates.bumpTokenVersion || updates.passwordHash || updates.isActive === false);
+  const nextTokenVersion = bumpVersion ? Number(existing.tokenVersion || 1) + 1 : Number(existing.tokenVersion || 1);
+
+  if (sqliteDb) {
+    sqliteDb
+      .prepare(
+        `UPDATE app_users
+         SET display_name = ?, role = ?, password_hash = ?, is_active = ?, token_version = ?, permissions_json = ?, updated_at = ?
+         WHERE id = ?`
+      )
+      .run(
+        nextDisplay,
+        nextRole,
+        nextHash,
+        nextActive ? 1 : 0,
+        nextTokenVersion,
+        JSON.stringify(nextPerms || {}),
+        now,
+        id
+      );
+    return getAppUserById(id, { includeHash: false });
+  }
+
+  const store = loadJsonStore();
+  const idx = (store.appUsers || []).findIndex((u) => u.id === id);
+  if (idx >= 0) {
+    store.appUsers[idx] = {
+      ...store.appUsers[idx],
+      displayName: nextDisplay,
+      role: nextRole,
+      passwordHash: nextHash,
+      isActive: nextActive,
+      tokenVersion: nextTokenVersion,
+      permissions: nextPerms || {},
+      updatedAt: now,
+    };
+    saveJsonStore(store);
+  }
+  return getAppUserById(id, { includeHash: false });
+}
+
+export function touchAppUserLastLogin(id) {
+  if (!id) return;
+  const now = Date.now();
+  if (sqliteDb) {
+    try {
+      sqliteDb.prepare(`UPDATE app_users SET last_login_at = ? WHERE id = ?`).run(now, id);
+    } catch {
+      // non-fatal
+    }
+    return;
+  }
+  const store = loadJsonStore();
+  const idx = (store.appUsers || []).findIndex((u) => u.id === id);
+  if (idx >= 0) {
+    store.appUsers[idx].lastLoginAt = now;
+    saveJsonStore(store);
+  }
+}
+
+export function deleteAppUser(id) {
+  if (!id) return listAppUsers();
+  if (sqliteDb) {
+    sqliteDb.prepare(`DELETE FROM app_users WHERE id = ?`).run(id);
+    return listAppUsers();
+  }
+  const store = loadJsonStore();
+  store.appUsers = (store.appUsers || []).filter((u) => u.id !== id);
+  saveJsonStore(store);
+  return listAppUsers();
 }
 
 export function closeDatabase() {

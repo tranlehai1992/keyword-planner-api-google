@@ -272,6 +272,8 @@
     if (mode === 'ga4_custom') return 'GA4 Tùy chỉnh';
     if (mode === 'ga4') return 'GA4';
     if (mode === 'gsc') return 'Search Console';
+    if (mode === 'youtube') return 'Từ khóa YouTube';
+    if (mode === 'ads_transparency') return 'Soi Ads Đối thủ';
     if (mode === 'serp_list') return 'Check Rank';
     if (state.activeProject?.name) return `Dự án: ${state.activeProject.name}`;
     return 'Tra cứu Từ khóa';

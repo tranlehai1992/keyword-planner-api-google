@@ -17,7 +17,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="/styles.css?v=20261217r" />
+  <link rel="stylesheet" href="/styles.css?v=20261226c" />
 </head>
 <body>
   <div class="app-shell">
@@ -45,6 +45,20 @@
             <span>Check Rank Từ khóa</span>
           </span>
           <span id="navBadgeSerpQueue" class="quick-nav-tag is-blue" style="display:none"></span>
+        </button>
+        <button type="button" id="btnNavYouTubeMode" class="quick-nav-item" onclick="enterYouTubeWorkspace()" title="Mở rộng &amp; phân tích từ khóa YouTube Việt Nam (YouTube Suggest × Volume Google Ads × Est. YT Vol [TỰ SUY] &amp; Soi Top 10 Video đối thủ)">
+          <span style="display:inline-flex;align-items:center;gap:8px;">
+            <span class="yt-nav-play-icon" aria-hidden="true">▶</span>
+            <span>Từ khóa YouTube</span>
+          </span>
+          <span id="navBadgeYouTube" class="quick-nav-tag is-red" style="display:none">API</span>
+        </button>
+        <button type="button" id="btnNavAdsTransparencyMode" class="quick-nav-item" onclick="enterAdsTransparencyWorkspace()" title="Soi trực tiếp thư viện Google Ads Transparency Center đa nền tảng (YouTube, Google Search, Shopping, Play, Maps) ngay trong công cụ">
+          <span style="display:inline-flex;align-items:center;gap:8px;">
+            <span>📢</span>
+            <span>Soi Ads Đối thủ</span>
+          </span>
+          <span id="navBadgeAdsTransparency" class="quick-nav-tag" style="display:none">ON</span>
         </button>
 
         <div class="nav-group-caption" style="margin-top:4px;">Dữ liệu Thực Website</div>
@@ -181,6 +195,9 @@
       </div>
       </div>
 
+      <!-- Logged-in User Identity & Admin Team Manager Box -->
+      <div id="sidebarUserBox" class="sidebar-user-box" style="display:none"></div>
+
       <div class="sidebar-footer">
         <div class="mini-status-strip">
           <div class="mini-status-item" onclick="openSettingsModal('ads')">
@@ -234,7 +251,7 @@
           </div>
         </div>
         <div style="display:grid;grid-template-columns:1fr auto;gap:6px;">
-          <button class="btn-secondary btn-sm" style="padding:7px 10px" onclick="openSettingsModal()">⚙ Cài đặt API</button>
+          <button id="btnSidebarOpenSettings" class="btn-secondary btn-sm" style="padding:7px 10px" onclick="openSettingsModal()">⚙ Cài đặt API</button>
           <button id="btnSidebarShutdown" class="btn-danger btn-sm" style="padding:7px 10px" onclick="shutdownServer()" title="Tắt máy chủ ứng dụng">⏻ Tắt</button>
           <button id="btnSidebarRemoteLogout" class="btn-secondary btn-sm" style="display:none;padding:7px 10px" onclick="remoteLogout()" title="Đăng xuất phiên truy cập từ xa trên thiết bị này">🔒 Thoát</button>
         </div>
@@ -866,13 +883,18 @@
       <!-- ===================================================================== -->
       <div id="gscWorkspaceSection" class="analytics-workspace-wrap" style="display:none">
         <section class="card analytics-ctrl-card">
-          <div class="analytics-ctrl-head">
+          <div class="tabs-bar analytics-top-tabs-bar">
+            <div class="tab-buttons" id="gscTopModeTabs">
+              <button type="button" id="btnGscMode-overview" class="tab-btn active" onclick="switchGscTopMode('overview')">
+                1. Phân tích Toàn Website (GSC)
+              </button>
+              <button type="button" id="btnGscMode-url_list" class="tab-btn" onclick="switchGscTopMode('url_list')">
+                2. Tra cứu List URL Hàng loạt
+              </button>
+            </div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <span style="font-weight:700;font-size:14.5px;color:var(--text);">📈 Phân tích Google Search Console</span>
               <span id="gscConnBadge" class="status-pop-badge off" style="font-size:11px;padding:2px 9px;">Chưa kết nối</span>
               <span class="ga4-speed-badge" id="lblGscSpeedBadge" style="display:none;"></span>
-            </div>
-            <div style="display:flex;align-items:center;gap:6px;">
               <button type="button" class="mini-icon-btn" id="btnSyncGscSites" style="display:none;width:28px;height:28px;font-size:13.5px;" onclick="syncGscSitesUi()" title="Cập nhật lại danh sách Website từ Google Search Console (khi Gmail vừa có thêm trang mới)">↻</button>
             </div>
           </div>
@@ -880,7 +902,7 @@
           <div id="gscOnboardingBox" class="analytics-onboard-box" style="display:none"></div>
 
           <div id="gscDailyControlsWrap" style="display:none;flex-direction:column;gap:11px;">
-            <div class="analytics-form-grid-4">
+            <div id="gscTopFormGrid" class="analytics-form-grid-4">
               <div>
                 <label>Website / Domain Property trên GSC</label>
                 <select id="selGscSiteUrl" onchange="onChangeGscSiteSelect(this.value)">
@@ -908,7 +930,7 @@
                   <option value="TABLET">📟 Chỉ Tablet</option>
                 </select>
               </div>
-              <div>
+              <div id="wrapGscRowLimitField">
                 <label>Giới hạn số từ khóa tải về</label>
                 <select id="selGscRowLimit">
                   <option value="1000">Tối đa 1.000 từ khóa</option>
@@ -930,7 +952,9 @@
               </div>
             </div>
 
-            <div class="form-actions" style="justify-content:space-between;flex-wrap:wrap;">
+            <div id="gscUrlListPanel" class="url-lookup-panel is-in-card" style="display:none"></div>
+
+            <div id="gscOverviewActionsRow" class="form-actions" style="justify-content:space-between;flex-wrap:wrap;">
               <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
                 <button type="button" id="btnRunGscAnalyze" onclick="runGscAnalysis()">🚀 Tải &amp; Phân tích GSC</button>
                 <button type="button" class="btn-secondary" id="btnSaveGscSnapshot" onclick="saveCurrentAnalyticsSnapshotUi('gsc')" title="Chốt và lưu vĩnh viễn bảng số liệu GSC kỳ đang mở vào SQLite (vượt giới hạn 16 tháng của Google)">📌 Lưu Snapshot</button>
@@ -938,9 +962,9 @@
                   <span>🕒 Snapshot</span>
                   <span id="lblGscSnapCount" class="proj-header-count" style="margin-left:4px;">0</span>
                 </button>
-                <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12.5px;color:var(--text);">
+                <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12.5px;color:var(--text);" data-tip="Đối chiếu số liệu kỳ đang chọn với khoảng thời gian cùng số ngày ngay liền trước đó (VD: 28 ngày này so với 28 ngày trước) để tính tăng/giảm Δ Clicks (%) và Δ Position. Tắt tùy chọn này sẽ giảm nửa số lệnh gọi API.">
                   <input type="checkbox" id="chkGscComparePrev" checked style="width:auto" />
-                  <span>So sánh với kỳ trước (Δ Clicks / Δ Position)</span>
+                  <span style="border-bottom:1px dotted var(--text-muted);">So sánh với kỳ trước (Δ Clicks / Δ Position)</span>
                 </label>
                 <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12.5px;color:var(--text-secondary);">
                   <input type="checkbox" id="chkGscBypassCache" style="width:auto" />
@@ -1064,13 +1088,21 @@
       <!-- ===================================================================== -->
       <div id="ga4WorkspaceSection" class="analytics-workspace-wrap" style="display:none">
         <section class="card analytics-ctrl-card">
-          <div class="analytics-ctrl-head">
-            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-              <span id="lblGa4CtrlCardTitle" style="font-weight:700;font-size:14.5px;color:var(--text);">📊 Phân tích Trang Đích SEO &amp; Chuyển đổi (GA4)</span>
-              <span id="ga4ConnBadge" class="status-pop-badge off" style="font-size:11px;padding:2px 9px;">Chưa kết nối</span>
-              <span class="ga4-speed-badge" id="lblGa4FunnelSpeedBadge" style="display:none;"></span>
+          <div class="tabs-bar analytics-top-tabs-bar">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0;">
+              <div class="tab-buttons" id="ga4TopModeTabs">
+                <button type="button" id="btnGa4Mode-overview" class="tab-btn active" onclick="switchGa4TopMode('overview')">
+                  1. Phân tích Toàn Website (GA4)
+                </button>
+                <button type="button" id="btnGa4Mode-url_list" class="tab-btn" onclick="switchGa4TopMode('url_list')">
+                  2. Tra cứu List URL Hàng loạt
+                </button>
+              </div>
+              <span id="lblGa4CtrlCardTitle" style="display:none;font-weight:700;font-size:14.5px;color:var(--text);">📊 Phân tích Trang Đích SEO &amp; Chuyển đổi (GA4)</span>
             </div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span id="ga4ConnBadge" class="status-pop-badge off" style="font-size:11px;padding:2px 9px;">Chưa kết nối</span>
+              <span class="ga4-speed-badge" id="lblGa4FunnelSpeedBadge" style="display:none;"></span>
               <button type="button" class="mini-icon-btn" id="btnSyncGa4Props" style="display:none;width:28px;height:28px;font-size:13.5px;" onclick="syncGa4PropertiesUi()" title="Cập nhật lại danh sách GA4 Property (khi Gmail vừa được thêm tài sản mới)">↻</button>
             </div>
           </div>
@@ -1137,7 +1169,10 @@
               </div>
             </div>
 
-            <div class="form-actions" style="justify-content:space-between;flex-wrap:wrap;">
+            <div id="ga4UrlListPanel" class="url-lookup-panel is-in-card" style="display:none"></div>
+            <div id="funnelUrlListPanel" class="url-lookup-panel is-in-card" style="display:none"></div>
+
+            <div id="ga4OverviewActionsRow" class="form-actions" style="justify-content:space-between;flex-wrap:wrap;">
               <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
                 <button type="button" id="btnRunGa4Analyze" onclick="runGa4Analysis()">🚀 Tải &amp; Phân tích GA4</button>
                 <button type="button" class="btn-purple funnel-top-ai-btn" id="btnRunFunnelAiAudit" style="display:none;" onclick="runFunnelWeeklyAiAuditUi(false)" title="Dùng Gemini 4 Hydrogen đọc trực tiếp bảng Toàn Phễu URL &amp; Site Search để lập Checklist hành động SEO tuần này">
@@ -1151,9 +1186,9 @@
                   <span>🕒 Snapshot</span>
                   <span id="lblGa4SnapCount" class="proj-header-count" style="margin-left:4px;">0</span>
                 </button>
-                <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12.5px;color:var(--text);">
+                <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12.5px;color:var(--text);" data-tip="Đối chiếu số liệu kỳ đang chọn với khoảng thời gian cùng số ngày ngay liền trước đó (VD: Tháng trước so với Tháng trước nữa, hoặc 28 ngày này so với 28 ngày trước) để tính biến động Δ % và phát hiện trang suy giảm.">
                   <input type="checkbox" id="chkGa4ComparePrev" checked style="width:auto" />
-                  <span id="lblGa4ComparePrevText">So sánh với kỳ trước (Δ Sessions % / Content Decay)</span>
+                  <span id="lblGa4ComparePrevText" style="border-bottom:1px dotted var(--text-muted);">So sánh với kỳ trước (Δ Sessions % / Content Decay)</span>
                 </label>
                 <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12.5px;color:var(--text-secondary);">
                   <input type="checkbox" id="chkGa4BypassCache" style="width:auto" />
@@ -1219,7 +1254,7 @@
         <!-- GA4 Main Data Table -->
         <section class="table-wrap" id="ga4TableWrapSection">
           <div class="table-loading-bar" id="ga4LoadingBar"></div>
-          <div class="ga4-view-tabs-header">
+          <div class="ga4-view-tabs-header" id="ga4ViewTabsHeader">
             <div class="ga4-underline-tabs" id="ga4SubViewToggle">
               <button type="button" id="btnGa4View-kpi_summary" class="ga4-utab active" onclick="setGa4SubView('kpi_summary')" data-tip="Bảng tổng hợp 7 chỉ số KPI báo cáo Website (GA4 × GSC Vị trí TB) &amp; phân rã theo từng tháng">📋 KPI Tổng hợp</button>
               <button type="button" id="btnGa4View-pages" class="ga4-utab" onclick="setGa4SubView('pages')" data-tip="Đo phiên truy cập, tỷ lệ tương tác và chuyển đổi theo từng trang đích (Landing Page)">📄 Landing Pages</button>
@@ -1595,7 +1630,418 @@
           </section>
         </div>
       </div>
+
+      <!-- ===================================================================== -->
+      <!-- DEDICATED WORKSPACE 7: YOUTUBE KEYWORD RESEARCH                       -->
+      <!-- ===================================================================== -->
+      <div id="youtubeWorkspaceSection" class="analytics-workspace-wrap" style="display:none">
+        <section class="card analytics-ctrl-card">
+          <div class="tabs-bar analytics-top-tabs-bar" id="ytTopTabsBar">
+            <div class="tab-buttons" id="ytTopModeTabs">
+              <button type="button" id="btnYtTab-expand" class="tab-btn active" onclick="switchYouTubeTab('expand')">
+                1. Mở rộng YouTube
+              </button>
+              <button type="button" id="btnYtTab-bulk_list" class="tab-btn" onclick="switchYouTubeTab('bulk_list')">
+                2. Kiểm tra List YT
+              </button>
+              <button type="button" id="btnYtTab-channel_outlier" class="tab-btn" onclick="switchYouTubeTab('channel_outlier')">
+                3. Săn Kênh Đối thủ
+              </button>
+              <button type="button" id="btnYtTab-my_channel" class="tab-btn" onclick="switchYouTubeTab('my_channel')">
+                4. 📊 Kênh của tôi
+              </button>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span id="ytApiStatusBadge" class="status-pop-badge off" style="font-size:11px;padding:2px 9px;" data-tip="YouTube Suggest + Google Ads chạy sẵn 0đ. Quản lý Quỹ khóa YouTube Data API v3 tại mục ⚙ Cài đặt API → Tab YouTube.">YT Suggest Sẵn sàng</span>
+              <button type="button" class="btn-sm btn-secondary" onclick="toggleYtFormulaDrawer()" title="Xem rõ công thức ước tính [TỰ SUY] Est. YT Vol &amp; Điểm Nhu cầu (kiểu Ahrefs × vidIQ × TubeBuddy)">ℹ️ Công thức</button>
+            </div>
+          </div>
+
+          <div class="tabs-bar analytics-top-tabs-bar" id="adsTrTopHeaderBar" style="display:none;align-items:center;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;">
+              <span style="font-weight:750;font-size:14px;color:var(--text);">📢 Thư viện Quảng cáo Đối thủ (Google Ads Transparency Center)</span>
+              <span class="prov-badge prov-raw">GỐC GOOGLE</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span id="ytAdsQuotaPill" class="status-pop-badge off" style="font-size:11px;padding:2px 9px;"></span>
+            </div>
+          </div>
+
+          <div id="ytFormulaInfoBox" class="yt-formula-box" style="display:none">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+              <div>
+                <div style="font-weight:700;font-size:12.5px;color:var(--text);margin-bottom:4px;">📐 Minh bạch Nguồn Dữ liệu: GỐC API vs [TỰ SUY] (tham khảo kiểu Ahrefs × vidIQ × TubeBuddy)</div>
+                <div style="font-size:12px;color:var(--text-secondary);line-height:1.55;">
+                  • <span class="prov-badge prov-raw">GỐC API</span> <b>YouTube Suggest VN</b> (<code>ds=yt</code>), <b>Volume Google Ads</b> (<code>v26</code>), <b>Top 10 Video Views / Views-ngày / Views÷Sub / Tags ẩn</b> (<code>YouTube Data API v3</code>).<br/>
+                  • <span class="prov-badge prov-inferred">TỰ SUY</span> <b>Est. YT Vol</b> = <code>Google Ads Vol × K_intent × K_suggest</code> — trong đó <b>K_intent</b>: Review/Test <code>0.65</code>, Hướng dẫn <code>0.60</code>, So sánh <code>0.45</code>, Sản phẩm <code>0.28</code>, Mua hàng thuần <code>0.12</code>; <b>K_suggest</b>: Top 1–3 gợi ý YT <code>1.25</code>, Top 4–10 <code>1.05</code>, Cụm Video <code>0.95</code>, Mở rộng A–Z <code>0.75</code>, Không có trên gợi ý YT <code>0.35</code>. Rê chuột trực tiếp vào từng con số trong bảng để xem phép tính chi tiết!
+                </div>
+              </div>
+              <button type="button" class="btn-sm btn-secondary" style="flex-shrink:0;" onclick="toggleYtFormulaDrawer(false)">✕</button>
+            </div>
+          </div>
+
+          <!-- Pane 1: YouTube Autocomplete Expansion -->
+          <div id="ytPane-expand" style="display:flex;flex-direction:column;gap:10px;">
+            <div class="yt-expand-grid">
+              <div>
+                <label>Từ khóa gốc YouTube Việt Nam (1–5 từ, phân cách bằng dấu phẩy • Nhấn Enter chạy ngay)</label>
+                <input id="inpYtSeeds" placeholder="VD: laptop gaming, màn hình 27 inch, build pc 15 triệu" onkeydown="if(event.key==='Enter'){event.preventDefault();submitYouTubeDiscover('expand');}" />
+              </div>
+              <div>
+                <label>Độ sâu quét gợi ý YouTube (ds=yt)</label>
+                <select id="selYtDepth">
+                  <option value="standard" selected>⚡ Tiêu chuẩn (~40–100 từ • Review, So sánh, Cách...)</option>
+                  <option value="deep">🔍 Quét sâu A–Z (~150–350 từ • Vét từ khóa ngách)</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-actions" style="justify-content:space-between;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <button type="button" id="btnRunYtExpand" onclick="submitYouTubeDiscover('expand')">🚀 Mở rộng &amp; Phân tích YouTube</button>
+                <button type="button" class="btn-secondary" id="btnOpenYtExpandHistory" onclick="openYtHistoryModal('expand')" title="Mở kho Lịch sử Mở rộng Từ khóa YouTube (lưu SQLite Brotli • mở lại 0ms không tốn API)">
+                  🕒 Lịch sử Mở rộng <span id="lblYtExpandHistCount" class="proj-header-count" style="margin-left:3px;">0</span>
+                </button>
+                <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12.5px;color:var(--text);" data-tip="Đối chiếu thêm Volume gốc Google Ads (tận dụng cache 30 ngày miễn phí trước khi gọi API) để quy chiếu ước tính [TỰ SUY] Est. YT Vol.">
+                  <input type="checkbox" id="chkYtWithAds" checked style="width:auto" />
+                  <span>Đo kèm Volume Google Ads (để tính Est. YT Vol)</span>
+                </label>
+              </div>
+              <div id="ytLastRunHint" style="font-size:12px;color:var(--text-muted);"></div>
+            </div>
+          </div>
+
+          <!-- Pane 2: Bulk Keyword List Check on YouTube -->
+          <div id="ytPane-bulk_list" style="display:none;flex-direction:column;gap:10px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <label style="margin:0;">Dán danh sách từ khóa cần kiểm tra tiềm năng YouTube (mỗi dòng 1 từ • Ctrl + Enter chạy ngay)</label>
+                <span class="url-lookup-count-pill" id="lblYtBulkCount">0 từ</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <input type="file" id="fileYtBulkInput" accept=".txt,.csv" style="display:none" onchange="onYtBulkFileSelected(this)" />
+                <button type="button" class="btn-sm btn-secondary" onclick="document.getElementById('fileYtBulkInput')?.click()">📂 Nạp .txt / .csv</button>
+                <button type="button" class="btn-sm btn-secondary" onclick="clearYtBulkInput()">Xóa ô nhập</button>
+              </div>
+            </div>
+            <textarea id="inpYtBulkKeywords" class="url-lookup-textarea" spellcheck="false" placeholder="VD:&#10;review laptop dell xps 13&#10;so sánh macbook air m3 và m4&#10;hướng dẫn build pc chơi game" oninput="updateYtBulkCount()" onkeydown="if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){event.preventDefault();submitYouTubeDiscover('bulk_list');}"></textarea>
+            <div class="form-actions" style="justify-content:space-between;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <button type="button" id="btnRunYtBulk" onclick="submitYouTubeDiscover('bulk_list')">🚀 Kiểm tra List Từ khóa YouTube</button>
+                <button type="button" class="btn-secondary" id="btnOpenYtBulkHistory" onclick="openYtHistoryModal('bulk_list')" title="Mở kho Lịch sử Kiểm tra List Từ khóa YouTube (lưu SQLite Brotli • mở lại 0ms không tốn API)">
+                  🕒 Lịch sử List YT <span id="lblYtBulkHistCount" class="proj-header-count" style="margin-left:3px;">0</span>
+                </button>
+                <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12.5px;color:var(--text);">
+                  <input type="checkbox" id="chkYtBulkWithAds" checked style="width:auto" />
+                  <span>Đo kèm Volume Google Ads</span>
+                </label>
+              </div>
+              <div style="font-size:11.5px;color:var(--text-muted);">Kiểm tra sự xuất hiện trên YouTube Suggest VN + Volume Ads + Est. YT Vol [TỰ SUY]</div>
+            </div>
+          </div>
+
+          <!-- Pane 3: Competitor Channel Outlier Hunter (Only 3 units/channel!) -->
+          <div id="ytPane-channel_outlier" style="display:none;flex-direction:column;gap:10px;">
+            <div class="yt-expand-grid">
+              <div>
+                <label>Link kênh YouTube, @handle, Channel ID (UC...) hoặc link 1 video bất kỳ của đối thủ (Nhấn Enter chạy ngay)</label>
+                <input id="inpYtChannelInput" placeholder="VD: @TenKenhDoiThu hoặc https://www.youtube.com/@TenKenh hoặc link 1 video..." onkeydown="if(event.key==='Enter'){event.preventDefault();submitYouTubeChannelOutliers();}" />
+              </div>
+              <div>
+                <label>Số video mới nhất cần quét (Tốn cực ít quota)</label>
+                <select id="selYtChannelMaxVideos">
+                  <option value="50" selected>⚡ 50 video gần nhất (chỉ tốn 3 units / 10.000 units)</option>
+                  <option value="100">🔍 100 video gần nhất (chỉ tốn 5 units / 10.000 units)</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-actions" style="justify-content:space-between;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <button type="button" id="btnRunYtChannel" onclick="submitYouTubeChannelOutliers()">🕵️ Săn Video Nổ View (Outlier)</button>
+                <button type="button" class="btn-secondary" id="btnOpenYtChannelHistory" onclick="openYtHistoryModal('channel_outlier')" title="Mở kho Lịch sử Săn Video Kênh Đối thủ (lưu SQLite Brotli • mở lại 0ms không tốn API)">
+                  🕒 Lịch sử Săn Kênh <span id="lblYtChannelHistCount" class="proj-header-count" style="margin-left:3px;">0</span>
+                </button>
+                <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12.5px;color:var(--text-secondary);">
+                  <input type="checkbox" id="chkYtChannelBypassCache" style="width:auto" />
+                  <span>Bỏ qua đệm 12 giờ (quét mới API)</span>
+                </label>
+              </div>
+              <div id="ytChannelRunHint" style="font-size:12px;color:var(--text-muted);">Tự tách chuẩn Video Dài vs Shorts (≤ 60s) để tính hệ số nổ view chính xác</div>
+            </div>
+          </div>
+
+          <!-- Pane 4: Own YouTube Channel Analytics (YouTube Analytics API v2 — Multi-Gmail OAuth) -->
+          <div id="ytPane-my_channel" style="display:none;flex-direction:column;gap:10px;">
+            <div id="ytOwnOnboardingBox" class="yt-own-onboarding" style="display:none;"></div>
+
+            <div id="ytOwnConnectedBox" style="display:none;flex-direction:column;gap:10px;">
+              <div class="yt-own-controls-grid">
+                <div>
+                  <label>Kênh YouTube của bạn (Đa Gmail / Brand Account)</label>
+                  <select id="selYtOwnChannel" onchange="onYtOwnChannelChange()"></select>
+                </div>
+                <div>
+                  <label>Khung thời gian dữ liệu (YouTube Analytics v2)</label>
+                  <select id="selYtOwnDatePreset" onchange="onYtOwnDatePresetChange()">
+                    <option value="7">7 ngày gần nhất</option>
+                    <option value="28" selected>28 ngày gần nhất (Chuẩn Studio)</option>
+                    <option value="90">90 ngày gần nhất (Quý)</option>
+                    <option value="180">180 ngày gần nhất (6 tháng)</option>
+                    <option value="365">365 ngày gần nhất (1 năm)</option>
+                    <option value="last_month">Tháng trước (Trọn tháng)</option>
+                    <option value="this_month">Tháng này (Tính tới 48h trước)</option>
+                    <option value="custom">Tùy chọn ngày...</option>
+                  </select>
+                </div>
+                <div class="yt-own-acct-actions">
+                  <button type="button" class="btn-secondary yt-own-add-btn" onclick="connectYouTubeAnalyticsOAuth()" title="Kết nối thêm 1 Gmail hoặc Brand Account quản trị kênh YouTube khác">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                    <span>Thêm Gmail</span>
+                  </button>
+                  <button type="button" class="btn-secondary yt-own-icon-btn" id="btnYtOwnSyncAccs" onclick="syncYtOwnAccountsUi()" title="Đồng bộ lại danh sách kênh YouTube của các Gmail đã kết nối" aria-label="Đồng bộ lại danh sách kênh">
+                    <svg viewBox="0 0 24 24" width="14.5" height="14.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                  </button>
+                  <button type="button" class="btn-danger yt-own-icon-btn" id="btnYtOwnDisconnect" onclick="disconnectYtOwnAccountUi()" title="Ngắt kết nối Gmail YouTube đang chọn" aria-label="Ngắt kết nối Gmail YouTube">
+                    <svg viewBox="0 0 24 24" width="14.5" height="14.5" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div id="ytOwnCustomDateRow" class="analytics-custom-dates" style="display:none">
+                <div>
+                  <label>Từ ngày (YYYY-MM-DD)</label>
+                  <input type="date" id="inpYtOwnStartDate" />
+                </div>
+                <div>
+                  <label>Đến ngày (YYYY-MM-DD)</label>
+                  <input type="date" id="inpYtOwnEndDate" />
+                </div>
+              </div>
+
+              <div id="ytOwnAccountWarnBox" class="yt-own-warn-box" style="display:none"></div>
+
+              <div class="form-actions" style="justify-content:space-between;flex-wrap:wrap;">
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                  <button type="button" id="btnRunYtOwnAnalyze" onclick="runYouTubeOwnChannelAnalysis(false)">🚀 Tải &amp; Phân tích Kênh</button>
+                  <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12.5px;color:var(--text);" data-tip="Đối chiếu số liệu kỳ đang chọn với khoảng thời gian cùng số ngày ngay liền trước đó (VD: 28 ngày này so với 28 ngày trước) để tính biến động Δ % Views, Giờ xem, Giữ chân và Subscribers.">
+                    <input type="checkbox" id="chkYtOwnComparePrev" checked style="width:auto" />
+                    <span style="border-bottom:1px dotted var(--text-muted);">So sánh với kỳ trước (Δ %)</span>
+                  </label>
+                  <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12.5px;color:var(--text-secondary);">
+                    <input type="checkbox" id="chkYtOwnBypassCache" style="width:auto" />
+                    <span>Bỏ qua đệm 4 giờ</span>
+                  </label>
+                </div>
+                <div id="ytOwnRunHint" style="font-size:12px;color:var(--text-muted);">Lấy dữ liệu thật 100% từ YouTube Analytics API v2 (Từ khóa YT Search, Giữ chân, Nguồn Traffic)</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Dedicated Workspace: In-App Google Ads Transparency Center (via SerpApi Free 250/month) -->
+          <div id="ytPane-ads_transparency" style="display:none;flex-direction:column;gap:10px;">
+            <div id="ytAdsOnboardingBox" class="yt-own-onboarding" style="display:none;"></div>
+
+            <div id="ytAdsConnectedBox" style="display:flex;flex-direction:column;gap:10px;">
+              <div class="yt-ads-controls-grid">
+                <div>
+                  <label>Tên miền đối thủ, Thương hiệu / Nhà quảng cáo hoặc Advertiser ID (AR...) • Nhấn Enter chạy ngay</label>
+                  <input id="inpYtAdsQuery" placeholder="VD: cellphones.com.vn, dienmayxanh.com hoặc AR0987..." onkeydown="if(event.key==='Enter'){event.preventDefault();submitYtAdsTransparencySearch();}" />
+                </div>
+                <div>
+                  <label>Nền tảng phân phối</label>
+                  <select id="selYtAdsPlatform">
+                    <option value="" selected>🌐 Tất cả nền tảng</option>
+                    <option value="YOUTUBE">▶ YouTube</option>
+                    <option value="SEARCH">🔍 Google Search</option>
+                    <option value="SHOPPING">🛒 Shopping</option>
+                    <option value="PLAY">📱 Google Play</option>
+                    <option value="MAPS">📍 Google Maps</option>
+                  </select>
+                </div>
+                <div>
+                  <label>Định dạng mẫu QC</label>
+                  <select id="selYtAdsFormat">
+                    <option value="" selected>Tất cả định dạng</option>
+                    <option value="video">🎬 Video</option>
+                    <option value="image">🖼 Ảnh (Image)</option>
+                    <option value="text">📝 Chữ (Text)</option>
+                  </select>
+                </div>
+                <div>
+                  <label>Khu vực</label>
+                  <select id="selYtAdsRegion">
+                    <option value="2704" selected>🇻🇳 Việt Nam</option>
+                    <option value="anywhere">🌐 Toàn cầu</option>
+                    <option value="2840">🇺🇸 Hoa Kỳ</option>
+                  </select>
+                </div>
+              </div>
+
+              <div id="ytAdsDomainSuggestRow" style="display:none;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--text-secondary);"></div>
+
+              <div class="form-actions" style="justify-content:space-between;flex-wrap:wrap;">
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                  <button type="button" id="btnRunYtAdsSearch" onclick="submitYtAdsTransparencySearch()">📢 Soi Quảng cáo Đối thủ</button>
+                  <button type="button" class="btn-secondary" id="btnOpenYtAdsHistory" onclick="openYtHistoryModal('ads_transparency')" title="Mở kho Lịch sử Soi Quảng cáo Đối thủ (lưu SQLite Brotli • mở lại 0ms không tốn lượt SerpApi)">
+                    🕒 Lịch sử Soi Ads <span id="lblYtAdsHistCount" class="proj-header-count" style="margin-left:3px;">0</span>
+                  </button>
+                  <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12.5px;color:var(--text-secondary);" data-tip="Mặc định hệ thống tự khôi phục bản đã lưu trong Lịch sử (≤30 ngày) hoặc đệm 7 ngày (0 tốn lượt SerpApi). Chỉ tích ô này khi bạn muốn ép gọi mới 100% từ SerpApi.">
+                    <input type="checkbox" id="chkYtAdsBypassCache" style="width:auto" />
+                    <span>Gọi mới API (bỏ qua đệm)</span>
+                  </label>
+                </div>
+                <div id="ytAdsRunHint" style="font-size:12px;color:var(--text-muted);">Nguồn gốc 100% Google Ads Transparency Center (qua SerpApi • Tự lưu Lịch sử 30 ngày • 0 tốn lượt khi tra trùng)</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- YouTube Channel Info Banner (Shown in Tab 3 Outlier Hunter & Tab 4 Own Channel) -->
+        <section id="ytChannelHeaderCard" class="card yt-channel-banner" style="display:none"></section>
+
+        <!-- YouTube 4 KPI Cards -->
+        <section id="ytKpiGrid" class="analytics-kpi-grid-4" style="display:none"></section>
+
+        <!-- YouTube Own Channel Collapsible Daily Trend Chart (Tab 4 Only) -->
+        <section id="ytOwnTrendCard" class="trend-card" style="display:none"></section>
+
+        <!-- YouTube Video Intent / Outlier Filter Bar -->
+        <section id="ytLensBar" class="serp-rank-overview" style="display:none"></section>
+
+        <!-- YouTube Floating Bulk Dock (Batch Top-10 SERP Audit & Actions) -->
+        <section id="ytBulkDock" class="bulk-floating-dock" style="display:none">
+          <div class="bulk-dock-left">
+            <span class="bulk-count-pill">Đã chọn <b id="lblYtSelectedCount">0</b> từ YouTube</span>
+            <button type="button" class="btn-sm btn-secondary" onclick="clearYtSelection()">Bỏ chọn</button>
+          </div>
+          <span class="bulk-dock-divider"></span>
+          <div class="bulk-dock-right">
+            <button type="button" class="btn-sm" id="btnYtBatchSerp" onclick="runBatchYouTubeSerpAudit()" title="Soi Top 10 video đối thủ cho các từ khóa đã chọn (tự bỏ qua từ đã đệm 7 ngày, tối đa 15 từ/lượt)">🎬 Soi Top 10 hàng loạt</button>
+            <button type="button" class="btn-sm btn-danger" id="btnYtBatchSerpStop" style="display:none" onclick="stopBatchYouTubeSerpAudit()">⏹ Dừng soi</button>
+            <button type="button" class="btn-sm btn-secondary" onclick="pushSelectedYtToCheckRank()">🎯 Check Rank Google</button>
+            <button type="button" class="btn-sm btn-secondary" onclick="saveSelectedYtToProject()">📁 Lưu vào Dự án</button>
+            <button type="button" class="btn-sm btn-secondary" onclick="copySelectedYtKeywords()">📋 Copy từ khóa</button>
+          </div>
+        </section>
+
+        <!-- YouTube Results Table -->
+        <section class="table-wrap" id="ytTableWrapSection">
+          <div class="table-loading-bar" id="ytLoadingBar"></div>
+          <div id="ytOwnSubViewBar" class="yt-own-subview-header" style="display:none;">
+            <div class="ga4-underline-tabs">
+              <button type="button" id="btnYtOwnView-search_terms" class="ga4-utab active" onclick="setYtOwnSubView('search_terms')" data-tip="Các từ khóa tìm kiếm thực tế trên YouTube đang kéo lượt xem về kênh của bạn (tổng hợp từ nhóm video nhận Search cao nhất)">🔑 Từ khóa YT Search về kênh</button>
+              <button type="button" id="btnYtOwnView-videos" class="ga4-utab" onclick="setYtOwnSubView('videos')" data-tip="Top 100 Video có lượt xem cao nhất trong kỳ kèm Tỷ lệ giữ chân (%), Giờ xem, Sub mới &amp; nút soi từ khóa YT Search riêng từng video">🎬 Top Video của kênh</button>
+              <button type="button" id="btnYtOwnView-traffic_sources" class="ga4-utab" onclick="setYtOwnSubView('traffic_sources')" data-tip="Tỷ trọng Views &amp; Giờ xem theo từng nguồn phân phối của YouTube (Search, Đề xuất, Trang chủ, Shorts, Nguồn ngoài...)">🌐 Nguồn Traffic</button>
+              <button type="button" id="btnYtOwnView-content_gap" class="ga4-utab" onclick="setYtOwnSubView('content_gap')" data-tip="Đối chiếu chéo danh sách từ khóa bạn vừa nghiên cứu ở Tab 1/2 với toàn bộ Video &amp; Từ khóa Search của kênh bạn để chỉ ra chủ đề KÊNH CHƯA CÓ VIDEO">💡 Content Gap (Chưa làm)</button>
+            </div>
+          </div>
+          <div class="table-top-bar">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <input id="inpYtQuickSearch" placeholder="🔍 Lọc nhanh từ khóa YouTube (có dấu / không dấu)..." oninput="onYtFilterChange()" style="width:295px;max-width:100%;height:32px;font-size:12.5px;padding:4px 11px;" />
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span id="lblYtTableCount" style="font-size:12.5px;color:var(--text-secondary);font-weight:600;font-variant-numeric:tabular-nums;">0 từ khóa</span>
+              <div class="export-split-wrap export-split-sm" id="ytTableExportDropdown">
+                <button type="button" class="btn-sm btn-success export-unified-btn table-export-btn" onclick="toggleExportFormatMenu(event, 'ytTableExportDropdown')" title="Xuất danh sách từ khóa YouTube: Copy dán thẳng Google Sheets, File Excel (.xlsx) hoặc CSV">
+                  <svg class="export-lead-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                  <span class="export-btn-lbl">Xuất dữ liệu</span>
+                  <svg class="export-chev-icon" viewBox="0 0 24 24" width="11.5" height="11.5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </button>
+                <div class="export-dropdown-menu">
+                  <button type="button" class="export-menu-item" onclick="copyYouTubeForGoogleSheets()">
+                    <div class="export-menu-head-row">
+                      <span class="export-menu-title">📋 Copy dán thẳng Google Sheets</span>
+                      <span class="export-menu-badge">Ctrl + V</span>
+                    </div>
+                    <span class="export-menu-sub">Sao chép bảng từ khóa YouTube (tách rõ cột GỐC API &amp; TỰ SUY)</span>
+                  </button>
+                  <div class="export-menu-divider"></div>
+                  <button type="button" class="export-menu-item" onclick="exportYouTubeExcel()">
+                    <span class="export-menu-title">📊 Tải File Excel Dữ liệu Thô (.xlsx)</span>
+                    <span class="export-menu-sub">Bảng trắng thuần không định dạng, chuẩn số nguyên gốc</span>
+                  </button>
+                  <button type="button" class="export-menu-item" onclick="exportYouTubeCsv()">
+                    <span class="export-menu-title">📄 Tải File CSV Thuần (.csv)</span>
+                    <span class="export-menu-sub">Bảng phẳng UTF-8 BOM</span>
+                  </button>
+                </div>
+              </div>
+              <select id="selYtPageSize" class="page-size-select" onchange="changeYtPageSize(this.value)">
+                <option value="25">25 dòng/trang</option>
+                <option value="50" selected>50 dòng/trang</option>
+                <option value="100">100 dòng/trang</option>
+                <option value="200">200 dòng/trang</option>
+              </select>
+            </div>
+          </div>
+          <div id="ytTableContainer"></div>
+          <div id="ytPaginationContainer"></div>
+        </section>
+      </div>
     </main>
+  </div>
+
+  <!-- Modal: YouTube Top 10 Competitor Video Audit & API Key Quick Config -->
+  <div id="ytSerpModal" class="modal-backdrop" onclick="closeModalOnBackdrop(event, 'ytSerpModal')">
+    <div class="modal-box" style="max-width:960px">
+      <div class="modal-header">
+        <div>
+          <h3 id="ytSerpModalTitle" style="margin:0;">🎬 Soi Top 10 Video YouTube Việt Nam</h3>
+          <div id="ytSerpModalSub" style="font-size:12px;color:var(--text-muted);margin-top:3px;"></div>
+        </div>
+        <button type="button" class="btn-sm btn-secondary" onclick="closeModal('ytSerpModal')" title="Đóng (Esc)">✕ Đóng</button>
+      </div>
+      <div id="ytSerpModalBody" style="max-height:74vh;overflow-y:auto;"></div>
+    </div>
+  </div>
+
+  <!-- Modal: In-App Ad Creative Detail & Real YouTube Video Link Extractor -->
+  <div id="ytAdsDetailModal" class="modal-backdrop" onclick="closeModalOnBackdrop(event, 'ytAdsDetailModal')">
+    <div class="modal-box" style="max-width:860px">
+      <div class="modal-header">
+        <div>
+          <h3 id="ytAdsDetailModalTitle" style="margin:0;">📢 Chi tiết Mẫu Quảng cáo &amp; Video YouTube</h3>
+          <div id="ytAdsDetailModalSub" style="font-size:12px;color:var(--text-muted);margin-top:3px;"></div>
+        </div>
+        <button type="button" class="btn-sm btn-secondary" onclick="closeModal('ytAdsDetailModal')" title="Đóng (Esc)">✕ Đóng</button>
+      </div>
+      <div id="ytAdsDetailModalBody" style="max-height:74vh;overflow-y:auto;"></div>
+    </div>
+  </div>
+
+  <!-- Modal: Independent YouTube Research History (Zero Layout Shift) -->
+  <div id="ytHistoryModal" class="modal-backdrop" onclick="closeModalOnBackdrop(event, 'ytHistoryModal')">
+    <div class="modal-box history-modal-box">
+      <div class="modal-header history-modal-header">
+        <div class="history-modal-title-wrap">
+          <h3>🕒 Lịch sử Nghiên cứu YouTube</h3>
+          <span class="history-modal-sub">(Lưu độc lập SQLite Brotli • Tối đa 2.000 phiên • Mở lại 0ms không tốn API)</span>
+        </div>
+        <button type="button" class="btn-sm btn-secondary" style="flex-shrink:0;" onclick="closeModal('ytHistoryModal')">✕ Đóng</button>
+      </div>
+
+      <div class="history-modal-toolbar">
+        <div class="tab-buttons history-tabs-strip" id="ytHistoryModalTabs">
+          <button type="button" class="tab-btn active" data-ythtab="all" onclick="setYtHistoryTab('all')">Tất cả</button>
+          <button type="button" class="tab-btn" data-ythtab="expand" onclick="setYtHistoryTab('expand')">Mở rộng Từ khóa</button>
+          <button type="button" class="tab-btn" data-ythtab="bulk_list" onclick="setYtHistoryTab('bulk_list')">Kiểm tra List</button>
+          <button type="button" class="tab-btn" data-ythtab="channel_outlier" onclick="setYtHistoryTab('channel_outlier')">🕵️ Săn Kênh Đối thủ</button>
+          <button type="button" class="tab-btn" data-ythtab="ads_transparency" onclick="setYtHistoryTab('ads_transparency')">📢 Soi Ads Đối thủ</button>
+        </div>
+        <div class="history-search-row">
+          <input id="inpYtHistorySearch" autocomplete="off" placeholder="🔍 Lọc nhanh tên từ khóa hoặc tên kênh đối thủ..." oninput="renderYtHistoryModalTable()" />
+          <span id="ytHistoryFilterCountHint" class="history-filter-hint"></span>
+        </div>
+      </div>
+
+      <div id="ytHistoryModalTableWrap" class="history-table-wrap"></div>
+
+      <div class="history-modal-footer">
+        <div>
+          <button type="button" class="btn-sm btn-danger" onclick="clearYtHistoryUi()">🗑 Xóa kho đang xem</button>
+        </div>
+        <button type="button" class="btn-secondary" style="margin-left:auto;" onclick="closeModal('ytHistoryModal')">Đóng</button>
+      </div>
+    </div>
   </div>
 
   <!-- Modal: Keyword Detail & 12-Month Seasonality + SERP Top 10 -->
@@ -1752,6 +2198,16 @@
           <span>Gemini AI</span>
           <span class="stab-dot" id="stabDot-gemini"></span>
         </button>
+        <button type="button" class="settings-tab-btn" data-stab="youtube" onclick="switchSettingsTab('youtube')" data-tip="Quỹ đa khóa YouTube Data API v3 (tự xoay vòng 10.000 units/ngày mỗi khóa &amp; đo lượng units thực tế)">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          <span>YouTube</span>
+          <span class="stab-dot" id="stabDot-youtube"></span>
+        </button>
+        <button type="button" class="settings-tab-btn" data-stab="serpapi" onclick="switchSettingsTab('serpapi')" data-tip="Quỹ đa khóa SerpApi (250 lượt/tháng miễn phí) kéo trực tiếp dữ liệu Google Ads Transparency Center về trong công cụ">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l18-5v12L3 13v-2z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>
+          <span>Soi Ads</span>
+          <span class="stab-dot" id="stabDot-serpapi"></span>
+        </button>
       </div>
 
       <div class="settings-tab-container">
@@ -1791,11 +2247,11 @@
             <div class="form-grid-2">
               <div>
                 <label>Customer ID tài khoản con (10 số)</label>
-                <input id="stCustomerId" placeholder="VD: 9180497893" />
+                <input id="stCustomerId" placeholder="VD: 1234567890" />
               </div>
               <div>
                 <label>Login Customer ID / MCC (10 số)</label>
-                <input id="stLoginCustomerId" placeholder="VD: 5273631319" />
+                <input id="stLoginCustomerId" placeholder="VD: 9876543210" />
               </div>
             </div>
           </div>
@@ -1949,7 +2405,7 @@
               <div class="form-grid-2" style="margin-bottom:8px;">
                 <div>
                   <label>API login</label>
-                  <input id="stDfsLogin" autocomplete="off" spellcheck="false" data-lpignore="true" data-form-type="other" placeholder="VD: o599ne37mhy1lp9bvi3" oninput="clearDfsTestStatus()" />
+                  <input id="stDfsLogin" autocomplete="off" spellcheck="false" data-lpignore="true" data-form-type="other" placeholder="VD: your-api-login@example.com" oninput="clearDfsTestStatus()" />
                 </div>
                 <div>
                   <label>API password</label>
@@ -1961,7 +2417,7 @@
               </div>
               <div>
                 <label style="font-size:11px;">Hoặc dán chuỗi Base64 (tự tách điền 2 ô trên)</label>
-                <input id="stDfsBase64" placeholder="VD: bzU5OW5lMzdtaHkxbHA5YnZpMz..." oninput="onPasteDataForSeoBase64(this.value)" style="font-size:12px;" />
+                <input id="stDfsBase64" placeholder="VD: dXNlcm5hbWU6cGFzc3dvcmQ=..." oninput="onPasteDataForSeoBase64(this.value)" style="font-size:12px;" />
               </div>
               <div id="dfsTestResultBox" class="api-test-result" style="display:none"></div>
             </div>
@@ -2007,6 +2463,102 @@
                 </div>
               </div>
               <div id="geminiTestResultBox" class="api-test-result" style="display:none"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 6: YOUTUBE DATA API V3 (MULTI-KEY ROTATING POOL & EXACT DAILY UNIT LEDGER) -->
+        <div class="settings-tab-pane" id="stabPane-youtube">
+          <div class="settings-pane-card">
+            <div style="padding:11px 12px;border:1px solid var(--border);border-radius:9px;margin-bottom:11px;background:var(--bg-panel);">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:9px;">
+                <div>
+                  <div style="font-weight:700;font-size:13px;color:#dc2626">YouTube Data API v3 — Quỹ khóa đa Project (Tự xoay vòng)</div>
+                  <div style="font-size:11px;color:var(--text-muted);">Đo chính xác từng unit (<code>Top 10 = 102u</code>, <code>Săn Kênh = 3u</code>) • Tự xoay sang khóa kế tiếp khi hết 10.000u • Tự reset lúc 14h–15h VN (00:00 PT)</div>
+                </div>
+                <div style="display:inline-flex;align-items:center;gap:6px;">
+                  <button type="button" class="btn-sm btn-secondary" id="btnScanAllYouTubeExt" onclick="scanAllYouTubeAccountsUi()">🔄 Kiểm tra tất cả</button>
+                  <button type="button" class="btn-sm" onclick="openYouTubeManagerModal()">🗂 Quản lý API Key</button>
+                </div>
+              </div>
+              <div id="youtubeExternalStatsWrap"></div>
+            </div>
+
+            <div style="padding:11px 12px;border:1px solid var(--border);border-radius:9px;background:var(--bg-panel);">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:7px;">
+                <span style="font-weight:700;font-size:12.5px;color:var(--text);">➕ Nạp nhanh thêm khóa YouTube Data API v3 (10.000 units/ngày miễn phí mỗi Project)</span>
+                <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener" style="font-size:11.5px;color:var(--primary);text-decoration:none;font-weight:600;">Bật API trên Google Cloud ↗</a>
+              </div>
+              <div class="gemini-add-grid">
+                <div>
+                  <label>Project / Tên gợi nhớ</label>
+                  <input id="inpYouTubeQuickLabel" autocomplete="off" data-lpignore="true" data-form-type="other" placeholder="VD: Project Gmail #2" oninput="clearYouTubeTestStatus()" onkeydown="if(event.key==='Enter'){event.preventDefault();addYouTubeAccountQuickUi();}" />
+                </div>
+                <div>
+                  <label>YOUTUBE_API_KEY (<code>Credentials → API Key</code>)</label>
+                  <div class="input-with-eye">
+                    <input id="stYouTubeKey" type="text" class="secret-masked-input is-masked" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="Dán mã AIzaSy..." oninput="clearYouTubeTestStatus()" onkeydown="if(event.key==='Enter'){event.preventDefault();addYouTubeAccountQuickUi();}" />
+                    <button type="button" class="eye-toggle-btn" onclick="togglePasswordEye('stYouTubeKey', this)" title="Hiện / Ẩn API Key">👁</button>
+                  </div>
+                </div>
+                <div style="align-self:end;">
+                  <button type="button" id="btnAddYouTubeQuick" onclick="addYouTubeAccountQuickUi()" style="height:36px;">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                    <span>Thêm &amp; Test (1u)</span>
+                  </button>
+                </div>
+              </div>
+              <div id="youtubeTestResultBox" class="api-test-result" style="display:none"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 7: SERPAPI — GOOGLE ADS TRANSPARENCY CENTER (MULTI-KEY FREE 250/MONTH) -->
+        <div class="settings-tab-pane" id="stabPane-serpapi">
+          <div class="settings-pane-card">
+            <div style="padding:11px 12px;border:1px solid var(--border);border-radius:9px;margin-bottom:11px;background:var(--bg-panel);">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:9px;">
+                <div>
+                  <div style="font-weight:700;font-size:13px;color:var(--warn-text)">SerpApi — Soi Quảng Cáo Đối Thủ (Google Ads Transparency Center)</div>
+                  <div style="font-size:11px;color:var(--text-muted);">Gói Free tặng <b>250 lượt/tháng</b> tự cấp mới hàng tháng • Tự xoay vòng nhiều khóa • Đệm SQLite 7 ngày (chi tiết 30 ngày)</div>
+                </div>
+                <div style="display:inline-flex;align-items:center;gap:6px;">
+                  <button type="button" class="btn-sm btn-secondary" id="btnScanAllSerpApiExt" onclick="scanAllSerpApiAccountsUi()" title="Đồng bộ số lượt còn lại trực tiếp từ /account.json (tốn 0 lượt)">🔄 Đồng bộ (0 lượt)</button>
+                  <button type="button" class="btn-sm" onclick="openSerpApiManagerModal()">🗂 Quản lý API Key</button>
+                </div>
+              </div>
+              <div id="serpapiExternalStatsWrap"></div>
+            </div>
+
+            <div style="padding:11px 12px;border:1px solid var(--border);border-radius:9px;background:var(--bg-panel);">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:7px;">
+                <span style="font-weight:700;font-size:12.5px;color:var(--text);">➕ Nạp nhanh khóa SerpApi (Lấy tại Dashboard → <code>Your Private API Key</code>)</span>
+                <a href="https://serpapi.com/manage-api-key" target="_blank" rel="noopener" style="font-size:11.5px;color:var(--primary);text-decoration:none;font-weight:600;">Mở trang lấy API Key SerpApi ↗</a>
+              </div>
+              <div class="settings-compact-guide" style="margin-bottom:9px;">
+                <div><b>Bước 1:</b> Đăng nhập <code>serpapi.com</code> → vào <b>Dashboard</b> (hoặc mục <b>Your Account → API Key</b>).</div>
+                <div><b>Bước 2:</b> Bấm nút <b>Copy</b> ở dòng <b>Your Private API Key</b> (chuỗi 64 ký tự) rồi dán vào ô bên dưới → bấm <b>Thêm &amp; Kiểm tra (0 lượt)</b>.</div>
+              </div>
+              <div class="gemini-add-grid">
+                <div>
+                  <label>Email / Tên gợi nhớ (tùy chọn — tự đọc từ tài khoản)</label>
+                  <input id="inpSerpApiQuickLabel" autocomplete="off" data-lpignore="true" data-form-type="other" placeholder="VD: mail-chinh@gmail.com" oninput="clearSerpApiTestStatus()" onkeydown="if(event.key==='Enter'){event.preventDefault();addSerpApiAccountQuickUi();}" />
+                </div>
+                <div>
+                  <label>SERPAPI_API_KEY (<code>Your Private API Key</code>)</label>
+                  <div class="input-with-eye">
+                    <input id="stSerpApiKey" type="text" class="secret-masked-input is-masked" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="Dán chuỗi Private API Key 64 ký tự..." oninput="clearSerpApiTestStatus()" onkeydown="if(event.key==='Enter'){event.preventDefault();addSerpApiAccountQuickUi();}" />
+                    <button type="button" class="eye-toggle-btn" onclick="togglePasswordEye('stSerpApiKey', this)" title="Hiện / Ẩn API Key">👁</button>
+                  </div>
+                </div>
+                <div style="align-self:end;">
+                  <button type="button" id="btnAddSerpApiQuick" onclick="addSerpApiAccountQuickUi()" style="height:36px;">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                    <span>Thêm &amp; Kiểm tra</span>
+                  </button>
+                </div>
+              </div>
+              <div id="serpapiTestResultBox" class="api-test-result" style="display:none"></div>
             </div>
           </div>
         </div>
@@ -2194,6 +2746,114 @@
             💡 Hạn mức miễn phí theo ngày (<code>RPD</code>) của Google AI Studio tự động reset về 0 vào lúc <b>14:00 – 15:00 chiều giờ Việt Nam</b> (<code>00:00 Pacific Time</code>); các khóa báo hết lượt hôm trước sẽ tự mở lại trạng thái <b>Sẵn sàng</b>.
           </div>
           <button type="button" class="btn-secondary" onclick="closeModal('geminiManagerModal')">Hoàn tất &amp; Đóng</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Dedicated YouTube Data API v3 Multi-Key Pool & Exact Unit Ledger Manager -->
+  <div id="youtubeManagerModal" class="modal-backdrop" style="z-index:150" onclick="closeModalOnBackdrop(event, 'youtubeManagerModal')">
+    <div class="modal-box" style="max-width:900px">
+      <div class="modal-header">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <h3 style="margin:0;">🗂 Quản lý Quỹ Khóa YouTube Data API v3 (Xoay vòng &amp; Đo Units)</h3>
+          <span id="youtubePoolSummaryPill" class="status-pop-badge off" style="font-size:11.5px;padding:3px 10px;">0 khóa sẵn sàng</span>
+        </div>
+        <div style="display:inline-flex;align-items:center;gap:8px;">
+          <button type="button" class="btn-sm btn-secondary" id="btnScanAllYouTube" onclick="scanAllYouTubeAccountsUi()" title="Kiểm tra kết nối toàn bộ khóa YouTube trong bảng (1 unit/khóa)">🔄 Kiểm tra tất cả</button>
+          <button type="button" class="btn-sm btn-secondary" onclick="closeModal('youtubeManagerModal')">✕ Đóng</button>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <div style="font-size:12px;color:var(--text-muted);line-height:1.45;">
+          Mỗi Google Cloud Project được Google cấp miễn phí <b>10.000 units/ngày</b> (Soi Top 10 tốn <code>102 units</code>, Săn 50 video kênh đối thủ chỉ tốn <code>3 units</code>, kết quả đệm SQLite 7 ngày / 12 giờ). Thêm nhiều khóa từ nhiều Project khác nhau để nhân gấp nhiều lần hạn mức — khi khóa ưu tiên hết units, hệ thống <b>tự động xoay sang khóa tiếp theo</b>.
+        </div>
+
+        <div class="serper-add-grid" style="padding:11px 12px;background:var(--bg-input);border:1px solid var(--border);border-radius:9px;">
+          <div>
+            <label>Project / Tên gợi nhớ</label>
+            <input id="inpYouTubeModalLabel" autocomplete="off" data-lpignore="true" data-form-type="other" placeholder="VD: Project Gmail #2" oninput="clearYouTubeModalTestStatus()" onkeydown="if(event.key==='Enter'){event.preventDefault();addYouTubeAccountModalUi();}" />
+          </div>
+          <div>
+            <label>YOUTUBE_API_KEY (AIzaSy...)</label>
+            <div class="input-with-eye">
+              <input id="inpYouTubeModalKey" type="text" class="secret-masked-input is-masked" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="Dán mã AIzaSy..." oninput="clearYouTubeModalTestStatus()" onkeydown="if(event.key==='Enter'){event.preventDefault();addYouTubeAccountModalUi();}" />
+              <button type="button" class="eye-toggle-btn" onclick="togglePasswordEye('inpYouTubeModalKey', this)" title="Hiện / Ẩn API Key">👁</button>
+            </div>
+          </div>
+          <div>
+            <label title="Hạn mức miễn phí mặc định của Google Cloud là 10.000 units/ngày">Hạn mức / ngày</label>
+            <input id="inpYouTubeModalLimit" type="number" min="100" value="10000" />
+          </div>
+          <div style="align-self:end;">
+            <button type="button" id="btnAddYouTubeAccModal" onclick="addYouTubeAccountModalUi()" style="height:36px;">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+              <span>Thêm &amp; Test</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="youtubeModalResultBox" class="api-test-result" style="display:none;margin-top:0;"></div>
+        <div id="youtubeAccountsTableWrap"></div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:4px;">
+          <div style="font-size:11px;color:var(--text-muted);max-width:660px;">
+            💡 Sổ cái tự cộng chính xác từng unit thực tế đã gọi và tự động đặt lại về <code>0</code> lúc <b>14:00 – 15:00 chiều giờ Việt Nam</b> (<code>00:00 Pacific Time</code> — đúng mốc reset của Google YouTube Data API v3).
+          </div>
+          <button type="button" class="btn-secondary" onclick="closeModal('youtubeManagerModal')">Hoàn tất &amp; Đóng</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Dedicated SerpApi Multi-Key Pool Manager (Google Ads Transparency Center) -->
+  <div id="serpapiManagerModal" class="modal-backdrop" style="z-index:150" onclick="closeModalOnBackdrop(event, 'serpapiManagerModal')">
+    <div class="modal-box" style="max-width:880px">
+      <div class="modal-header">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <h3 style="margin:0;">🗂 Quản lý Quỹ Khóa SerpApi (Soi Google Ads Transparency)</h3>
+          <span id="serpapiPoolSummaryPill" class="status-pop-badge off" style="font-size:11.5px;padding:3px 10px;">0 khóa sẵn sàng</span>
+        </div>
+        <div style="display:inline-flex;align-items:center;gap:8px;">
+          <button type="button" class="btn-sm btn-secondary" id="btnScanAllSerpApi" onclick="scanAllSerpApiAccountsUi()" title="Đồng bộ số lượt tháng còn lại từ /account.json (0 lượt)">🔄 Đồng bộ tất cả (0 lượt)</button>
+          <button type="button" class="btn-sm btn-secondary" onclick="closeModal('serpapiManagerModal')">✕ Đóng</button>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <div style="font-size:12px;color:var(--text-muted);line-height:1.45;">
+          Mỗi tài khoản SerpApi gói Free tặng <b>250 lượt/tháng</b> tự động reset hàng tháng (không cần thẻ Visa). Khi khóa ưu tiên hết lượt, hệ thống <b>tự động xoay sang khóa tiếp theo</b>. Mọi kết quả soi Ads đều được đệm SQLite <b>7 ngày</b> (chi tiết mẫu <b>30 ngày</b>).
+        </div>
+
+        <div class="gemini-add-grid" style="padding:11px 12px;background:var(--bg-input);border:1px solid var(--border);border-radius:9px;">
+          <div>
+            <label>Email / Tên gợi nhớ</label>
+            <input id="inpSerpApiModalLabel" autocomplete="off" data-lpignore="true" data-form-type="other" placeholder="Tự lấy email từ tài khoản SerpApi nếu bỏ trống" oninput="clearSerpApiModalTestStatus()" onkeydown="if(event.key==='Enter'){event.preventDefault();addSerpApiAccountModalUi();}" />
+          </div>
+          <div>
+            <label>SERPAPI_API_KEY (<code>serpapi.com/manage-api-key</code>)</label>
+            <div class="input-with-eye">
+              <input id="inpSerpApiModalKey" type="text" class="secret-masked-input is-masked" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="Dán chuỗi Private API Key..." oninput="clearSerpApiModalTestStatus()" onkeydown="if(event.key==='Enter'){event.preventDefault();addSerpApiAccountModalUi();}" />
+              <button type="button" class="eye-toggle-btn" onclick="togglePasswordEye('inpSerpApiModalKey', this)" title="Hiện / Ẩn API Key">👁</button>
+            </div>
+          </div>
+          <div style="align-self:end;">
+            <button type="button" id="btnAddSerpApiAccModal" onclick="addSerpApiAccountModalUi()" style="height:36px;">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+              <span>Thêm &amp; Kiểm tra</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="serpapiModalResultBox" class="api-test-result" style="display:none;margin-top:0;"></div>
+        <div id="serpapiAccountsTableWrap"></div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:4px;">
+          <div style="font-size:11px;color:var(--text-muted);max-width:660px;">
+            💡 Kiểm tra kết nối và đồng bộ số lượt còn lại gọi qua <code>/account.json</code> nên <b>không tốn bất kỳ lượt tìm kiếm nào</b>.
+          </div>
+          <button type="button" class="btn-secondary" onclick="closeModal('serpapiManagerModal')">Hoàn tất &amp; Đóng</button>
         </div>
       </div>
     </div>
@@ -2415,9 +3075,29 @@
     </section>
   </div>
 
+  <!-- Modal: Admin Team Accounts, Per-Website RBAC & Quota Usage -->
+  <div id="teamAdminModal" class="modal-backdrop" onclick="closeModalOnBackdrop(event, 'teamAdminModal')">
+    <div class="modal-box team-admin-modal-box">
+      <div class="modal-header">
+        <div>
+          <h3 style="margin:0;">👥 Quản lý Tài khoản Team &amp; Phân quyền</h3>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">Phân cấp quyền theo từng tài khoản, chia đích danh theo từng Website GSC / GA4 / YouTube &amp; kiểm soát Quota ngày</div>
+        </div>
+        <button type="button" class="btn-sm btn-secondary" onclick="closeModal('teamAdminModal')" title="Đóng (Esc)">✕ Đóng</button>
+      </div>
+      <div class="tab-buttons" style="margin-bottom:12px;">
+        <button type="button" id="btnTeamTab-users" class="tab-btn active" onclick="switchTeamAdminTab('users')">👤 Tài khoản &amp; Phân quyền</button>
+        <button type="button" id="btnTeamTab-usage" class="tab-btn" onclick="switchTeamAdminTab('usage')">📊 Nhật ký Quota &amp; Hoạt động</button>
+      </div>
+      <div id="teamAdminModalBody" style="max-height:72vh;overflow-y:auto;"></div>
+    </div>
+  </div>
+
   <div id="toastArea" class="toast-area"></div>
-  <script src="/app.js?v=20261217r"></script>
-  <script src="/gsc-ga4.js?v=20261217r"></script>
-  <script src="/ai-chat.js?v=20261217r"></script>
+  <script src="/app.js?v=20261226c"></script>
+  <script src="/gsc-ga4.js?v=20261225e"></script>
+  <script src="/youtube-keywords.js?v=20261226c"></script>
+  <script src="/team-admin.js?v=20261226c"></script>
+  <script src="/ai-chat.js?v=20261226c"></script>
 </body>
 </html>

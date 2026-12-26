@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,6 +15,32 @@ export const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
 }
+
+export function resolveTeamDataDir(envObj = null) {
+  const env = envObj || readEnv();
+  const configured = String(env.TEAM_DATA_DIR || '').trim();
+  const candidates = [];
+  if (configured) {
+    candidates.push(path.resolve(configured));
+  }
+  const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+  candidates.push(path.join(localAppData, 'KeywordPlannerSEO', 'team-data'));
+  candidates.push(path.join(DATA_DIR, 'team-local'));
+
+  for (const dir of candidates) {
+    try {
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      return dir;
+    } catch {
+      // try next candidate if drive/path is temporarily unavailable
+    }
+  }
+  return DATA_DIR;
+}
+
+export const TEAM_DATA_DIR = resolveTeamDataDir();
 
 export function readEnv() {
   const env = {};
@@ -78,7 +105,10 @@ export function saveTokens(tokens) {
  *     + When GOOGLE_GA4_USE_GSC_OAUTH !== '0' (default when no separate GA4 key is forced): reuses GSC's OAuth Client
  *       so users managing GSC & GA4 under the same Google Cloud Project / email hierarchy only configure 1 gateway.
  *     + When GOOGLE_GA4_USE_GSC_OAUTH === '0': strictly uses dedicated GOOGLE_GA4_CLIENT_ID / GOOGLE_GA4_CLIENT_SECRET.
- * Neither GSC nor GA4 ever borrows Google Ads' credentials.
+ * - 'yt_analytics':
+ *     + Uses dedicated GOOGLE_YT_CLIENT_ID / GOOGLE_YT_CLIENT_SECRET if provided,
+ *       otherwise gracefully reuses GSC OAuth Client (or Google Ads OAuth Client as final fallback)
+ *       so users with an existing Google Cloud OAuth Client can connect their YouTube channel in 1 click.
  */
 export function resolveOAuthClientCredentials(service = 'ads', envObj = null) {
   const env = envObj || readEnv();
@@ -121,6 +151,44 @@ export function resolveOAuthClientCredentials(service = 'ads', envObj = null) {
       isSeparated: true,
       sharesGscGateway: false,
       projectNumber: /^\d+/.exec(ga4DedicatedId)?.[0] || '',
+    };
+  }
+
+  if (service === 'yt_analytics') {
+    const ytDedicatedId = String(env.GOOGLE_YT_CLIENT_ID || '').trim();
+    const ytDedicatedSecret = String(env.GOOGLE_YT_CLIENT_SECRET || '').trim();
+    if (ytDedicatedId && ytDedicatedSecret) {
+      return {
+        clientId: ytDedicatedId,
+        clientSecret: ytDedicatedSecret,
+        ready: true,
+        isSeparated: true,
+        sharesGscGateway: false,
+        gatewaySource: 'yt_dedicated',
+        projectNumber: /^\d+/.exec(ytDedicatedId)?.[0] || '',
+      };
+    }
+    if (gscClientId && gscClientSecret) {
+      return {
+        clientId: gscClientId,
+        clientSecret: gscClientSecret,
+        ready: true,
+        isSeparated: true,
+        sharesGscGateway: true,
+        gatewaySource: 'gsc',
+        projectNumber: /^\d+/.exec(gscClientId)?.[0] || '',
+      };
+    }
+    const adsFallbackId = String(env.GOOGLE_CLIENT_ID || '').trim();
+    const adsFallbackSecret = String(env.GOOGLE_CLIENT_SECRET || '').trim();
+    return {
+      clientId: adsFallbackId,
+      clientSecret: adsFallbackSecret,
+      ready: Boolean(adsFallbackId && adsFallbackSecret),
+      isSeparated: false,
+      sharesGscGateway: false,
+      gatewaySource: adsFallbackId && adsFallbackSecret ? 'ads' : 'none',
+      projectNumber: /^\d+/.exec(adsFallbackId)?.[0] || '',
     };
   }
 
